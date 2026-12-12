@@ -11,7 +11,7 @@
 // a missing translation falls back to English. Entity names stay as they are (English).
 const I18N = {
   ru: {
-    "Elapsed {t}": "Прошло {t}", "Elapsed over {t}": "Прошло более {t}", "Left ≈ {t}": "Осталось ≈ {t}", "{d} d": "{d} д",
+    "Elapsed": "Прошло", "Elapsed {t}": "Прошло {t}", "Elapsed over {t}": "Прошло более {t}", "Left ≈ {t}": "Осталось ≈ {t}", "{d} d": "{d} д",
     "Time on battery since the last charge and the forecast until empty": "Время от батареи с последней зарядки и прогноз до разряда",
     "On battery {t}": "От батареи {t}", "On the charger {t}": "На зарядке {t}",
     "{d} d {h} h": "{d} д {h} ч", "{h} h {m} min": "{h} ч {m} мин", "{m} min": "{m} мин",
@@ -94,7 +94,7 @@ const I18N = {
     "All settings": "Все настройки",
   },
   uk: {
-    "Elapsed {t}": "Минуло {t}", "Elapsed over {t}": "Минуло понад {t}", "Left ≈ {t}": "Залишилось ≈ {t}", "{d} d": "{d} д",
+    "Elapsed": "Минуло", "Elapsed {t}": "Минуло {t}", "Elapsed over {t}": "Минуло понад {t}", "Left ≈ {t}": "Залишилось ≈ {t}", "{d} d": "{d} д",
     "Time on battery since the last charge and the forecast until empty": "Час від батареї з останнього заряджання і прогноз до розряду",
     "On battery {t}": "Від батареї {t}", "On the charger {t}": "На зарядці {t}",
     "{d} d {h} h": "{d} д {h} год", "{h} h {m} min": "{h} год {m} хв", "{m} min": "{m} хв",
@@ -892,9 +892,9 @@ class MoveSensorBlePanel extends HTMLElement {
       }
     }
     if (this._obSheet && this._obSheet.isConnected) {
-      const [title, sub] = this._obSheet.querySelectorAll("div > div");
+      const title = this._obSheet.querySelector(".obtitle"), sub = this._obSheet.querySelector(".attsub");
       const t = this._obText(false), n = this._obNote();
-      if (title.textContent !== t) title.textContent = t;
+      if (title && title.textContent !== t) title.textContent = t;
       if (sub.textContent !== n) sub.textContent = n;
     }
   }
@@ -1249,16 +1249,24 @@ class MoveSensorBlePanel extends HTMLElement {
                                   state_content: ["state", "last_changed"] }));
     if (this._sheet === "bat" && this._charging()) body.appendChild(this._el("p", { class: "chgnote",
       text: tr("On the charger. Days left comes back once it is unplugged.") }));
-    if (this._sheet === "bat" && this._onBattery()) {
+    // v1.34.1: on the charger — how long it has charged, above the graph
+    const obOn = this._sheet === "bat" && this._onBattery();
+    this._obSheet = null;
+    if (obOn && this._charging()) {
       this._obSheet = this._el("div", { class: "obsheet", role: "status" }, [
-        this._el("ha-icon", { icon: this._charging() ? "mdi:battery-charging" : "mdi:battery-clock-outline" }),
+        this._el("ha-icon", { icon: "mdi:battery-charging" }),
         this._el("div", {}, [this._el("div", { class: "obtitle" }), this._el("div", { class: "attsub" })])]);
       body.appendChild(this._obSheet);
     }
     body.appendChild(this._card({ type: "history-graph", hours_to_show: 24, entities: [{ entity: id, name: tr(sh.title) }] }));
-    const info = sh.info.map((k) => this._id(k)).filter(Boolean);
-    if (info.length) body.appendChild(this._card({ type: "glance", show_name: true, show_state: true,
-      entities: sh.info.filter((k) => this._id(k)).map((k) => ({ entity: this._id(k), name: SHORT[k] ? tr(SHORT[k]) : this._name(this._id(k)) })) }));
+    const ents = sh.info.filter((k) => this._id(k)).map((k) => ({ entity: this._id(k), name: SHORT[k] ? tr(SHORT[k]) : this._name(this._id(k)) }));
+    // off the charger: «Elapsed» goes first in the same row as «Days left» (total time, not «… ago»)
+    if (obOn && !this._charging()) ents.unshift({ entity: this._id("on_battery_since"), name: tr("Elapsed"), time_format: "total" });
+    if (ents.length) body.appendChild(this._card({ type: "glance", show_name: true, show_state: true, entities: ents }));
+    if (obOn && !this._charging()) {
+      this._obSheet = this._el("p", { class: "note obnote", role: "status" }, [this._el("span", { class: "attsub" })]);
+      body.appendChild(this._obSheet);
+    }
     body.appendChild(this._el("h3", { text: tr("Settings") }));
     for (const k of sh.settings) { const el = this._setEl(k); if (el) body.appendChild(el); }
     this._sheetBody = body;
@@ -1359,6 +1367,7 @@ const STYLE = `
   .obsheet { display: flex; gap: var(--ha-space-3, 12px); align-items: flex-start; font-size: 14px; }
   .obsheet ha-icon { color: var(--secondary-text-color); flex: none; }
   .obtitle { font-weight: 500; }
+  .obnote { margin-top: calc(-1 * var(--ha-space-2, 8px)); text-align: center; }
   .chgnote { margin: 0; color: var(--success-color, #43a047); font-size: 13px; }
   .attention[hidden] { display: none; }
   .attention { border-radius: var(--ha-card-border-radius, 12px); padding: var(--ha-space-3, 12px) var(--ha-space-4, 16px);
