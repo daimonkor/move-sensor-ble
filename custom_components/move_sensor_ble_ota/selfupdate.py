@@ -158,6 +158,17 @@ async def async_release_notes(hass: HomeAssistant, tag: str) -> str | None:
     st = await _notes_store(hass)
     if tag in st["notes"]:
         return st["notes"][tag]
+    # v1.35.1: releases the Marketplace already knows (it reads GitHub with its own client) — no request
+    try:
+        from .intupdate import marketplace_repo  # noqa: PLC0415
+
+        repo = marketplace_repo(hass)
+        for rel in (getattr(getattr(repo, "releases", None), "objects", None) or []):
+            if getattr(rel, "tag_name", None) == tag and getattr(rel, "body", None) is not None:
+                await _notes_put(hass, tag, rel.body)
+                return rel.body
+    except Exception as err:  # noqa: BLE001 — внутренности Marketplace могут поменяться
+        _LOGGER.debug("Marketplace releases: %s", err)
     try:
         session = async_get_clientsession(hass)
         async with session.get(f"https://api.github.com/repos/{REPO}/releases/tags/{tag}",
