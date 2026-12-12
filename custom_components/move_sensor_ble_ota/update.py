@@ -19,7 +19,22 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import fwnotes
-from .const import DOMAIN, ST_FLASHING
+from .const import DOMAIN, ST_BUILDING, ST_CONNECTING, ST_FLASHING, ST_WAITING
+
+# v1.35.3: one bar for the whole install, so HA shows a percent instead of «Preparing»:
+# build 0–30 %, waiting for the wake / connecting 30 %, flashing 30–100 %.
+BUILD_SHARE = 30
+
+
+def overall_percentage(status: str, progress: int | None) -> int | None:
+    p = max(0, min(100, int(progress or 0)))
+    if status == ST_BUILDING:
+        return p * BUILD_SHARE // 100
+    if status in (ST_WAITING, ST_CONNECTING):
+        return BUILD_SHARE
+    if status == ST_FLASHING:
+        return BUILD_SHARE + p * (100 - BUILD_SHARE) // 100
+    return None
 from .entity import OtaEntity
 from .ota import OtaError, ota_status_text
 
@@ -76,7 +91,7 @@ class FirmwareUpdate(OtaEntity, UpdateEntity):
 
     @property
     def update_percentage(self) -> int | None:
-        return self.mgr.progress if self.mgr.status == ST_FLASHING else None
+        return overall_percentage(self.mgr.status, self.mgr.progress)
 
     @property
     def release_summary(self) -> str | None:

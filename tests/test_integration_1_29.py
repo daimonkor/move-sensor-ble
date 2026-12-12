@@ -211,3 +211,20 @@ def test_localize_notes_plain_body_and_other_details():
     assert NOTES["localize_notes"]("Only English.", "ru") == "Only English."
     other = "Text\n<details><summary>Log</summary>x</details>"
     assert NOTES["localize_notes"](other, "ru").endswith("</details>")
+
+
+# ---------------- firmware update: one percent for the whole install (1.35.3) ----------------
+UPD = os.path.join(PKG, "update.py")
+PCT = _exec(_nodes(UPD, {"BUILD_SHARE", "overall_percentage"}),
+            {"ST_BUILDING": "building", "ST_WAITING": "waiting", "ST_CONNECTING": "connecting",
+             "ST_FLASHING": "flashing"})
+
+
+@pytest.mark.parametrize(("status", "progress", "want"), [
+    ("building", 0, 0), ("building", 50, 15), ("building", 100, 30),
+    ("waiting", 0, 30), ("connecting", None, 30),
+    ("flashing", 0, 30), ("flashing", 50, 65), ("flashing", 100, 100),
+    ("idle", 0, None), ("error", 40, None),
+])
+def test_overall_percentage(status, progress, want):
+    assert PCT["overall_percentage"](status, progress) == want
