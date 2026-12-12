@@ -11,6 +11,8 @@
 // a missing translation falls back to English. Entity names stay as they are (English).
 const I18N = {
   ru: {
+    "Elapsed {t}": "Прошло {t}", "Elapsed over {t}": "Прошло более {t}", "Left ≈ {t}": "Осталось ≈ {t}", "{d} d": "{d} д",
+    "Time on battery since the last charge and the forecast until empty": "Время от батареи с последней зарядки и прогноз до разряда",
     "On battery {t}": "От батареи {t}", "On the charger {t}": "На зарядке {t}",
     "{d} d {h} h": "{d} д {h} ч", "{h} h {m} min": "{h} ч {m} мин", "{m} min": "{m} мин",
     "Since {when}, it was at {p} %. Used {u} %.": "С {when}, тогда было {p} %. Израсходовано {u} %.",
@@ -92,6 +94,8 @@ const I18N = {
     "All settings": "Все настройки",
   },
   uk: {
+    "Elapsed {t}": "Минуло {t}", "Elapsed over {t}": "Минуло понад {t}", "Left ≈ {t}": "Залишилось ≈ {t}", "{d} d": "{d} д",
+    "Time on battery since the last charge and the forecast until empty": "Час від батареї з останнього заряджання і прогноз до розряду",
     "On battery {t}": "Від батареї {t}", "On the charger {t}": "На зарядці {t}",
     "{d} d {h} h": "{d} д {h} год", "{h} h {m} min": "{h} год {m} хв", "{m} min": "{m} хв",
     "Since {when}, it was at {p} %. Used {u} %.": "З {when}, тоді було {p} %. Витрачено {u} %.",
@@ -351,12 +355,21 @@ class MoveSensorBlePanel extends HTMLElement {
     return d ? tr("{d} d {h} h", { d, h: h % 24 }) : h ? tr("{h} h {m} min", { h, m: m % 60 }) : tr("{m} min", { m });
   }
 
+  // v1.34.1: two plain lines — how long since the charger and how long is left (Battery days left)
+  _obLines() {
+    const ob = this._onBattery();
+    if (!ob || ob.charging) return [];
+    const lines = [tr(ob.approx ? "Elapsed over {t}" : "Elapsed {t}", { t: this._dur(ob.sec) })];
+    const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
+    if (!isNaN(d)) lines.push(tr("Left ≈ {t}", { t: d >= 3 ? tr("{d} d", { d: Math.round(d) }) : this._dur(d * 86400) }));
+    return lines;
+  }
+
   _obText(short) {
     const ob = this._onBattery();
     if (!ob) return "";
-    const t = (ob.approx && !ob.charging ? "≈ " : "") + this._dur(ob.sec);
-    if (short) return t;
-    return ob.charging ? tr("On the charger {t}", { t }) : tr("On battery {t}", { t });
+    if (ob.charging) return tr("On the charger {t}", { t: this._dur(ob.sec) });
+    return this._obLines().join(" · ");
   }
 
   _obNote() {
@@ -650,8 +663,9 @@ class MoveSensorBlePanel extends HTMLElement {
           [this._el("ha-icon", { icon: "mdi:lightning-bolt" }), this._narrow ? null : this._el("span", { text: tr("Charging") })]));
       } else if (key === "bat" && this._onBattery()) {
         // v1.34: how long on battery since the last charge; the text moves on in _fillSince
-        this._obPill = this._el("div", { class: "obt" + (this._narrow ? " narrow" : ""), title: tr("On battery since the last charge") },
-          [this._el("ha-icon", { icon: "mdi:battery-clock-outline" }), this._el("span")]);
+        this._obPill = this._el("div", { class: "obt" + (this._narrow ? " narrow" : ""), role: "status",
+          title: tr("Time on battery since the last charge and the forecast until empty") },
+          [this._el("div"), this._el("div")]);
         wrap.appendChild(this._obPill);
       }
       if (key === "motion" && this._narrow) {
@@ -869,9 +883,13 @@ class MoveSensorBlePanel extends HTMLElement {
 
   _fillOnBattery() {
     if (this._obPill && this._obPill.isConnected) {
-      const t = this._obText(true), span = this._obPill.querySelector("span");
-      this._obPill.hidden = !t;
-      if (span.textContent !== t) span.textContent = t;
+      const lines = this._obLines(), rows = this._obPill.children;
+      this._obPill.hidden = !lines.length;
+      for (let i = 0; i < rows.length; i++) {
+        const t = lines[i] || "";
+        if (rows[i].textContent !== t) rows[i].textContent = t;
+        rows[i].hidden = !t;
+      }
     }
     if (this._obSheet && this._obSheet.isConnected) {
       const [title, sub] = this._obSheet.querySelectorAll("div > div");
@@ -1330,12 +1348,13 @@ const STYLE = `
          color: var(--success-color, #43a047); background: rgba(var(--rgb-success-color, 67, 160, 71), 0.15); }
   .chg.narrow { padding: 0 4px; inset-inline-end: 48px; }
   .chg ha-icon { --mdc-icon-size: 16px; }
-  .obt { position: absolute; top: 12px; inset-inline-end: 52px; display: flex; align-items: center; gap: 2px;
-         height: 24px; padding: 0 8px 0 4px; border-radius: 12px; font-size: 12px; font-weight: 500; pointer-events: none;
+  .obt { position: absolute; top: 10px; inset-inline-end: 52px; display: flex; flex-direction: column; align-items: flex-end;
+         padding: 3px 10px; border-radius: 10px; font-size: 12px; line-height: 16px; pointer-events: none;
          color: var(--secondary-text-color); background: var(--secondary-background-color); white-space: nowrap; }
-  .obt.narrow { inset-inline-end: auto; inset-inline-start: 8px; top: 8px; padding: 0 6px; font-size: 11px; }
-  .obt.narrow ha-icon { display: none; }   /* half-width phone tile: the icon sits in the middle, keep the corner small */
-  .obt[hidden] { display: none; }
+  .obt > div:first-child { color: var(--primary-text-color); font-weight: 500; }
+  .obt [hidden], .obt[hidden] { display: none; }
+  /* half-width phone tile: the icon sits at the top middle — the lines go under the card instead */
+  .obt.narrow { position: static; align-items: center; margin-top: 4px; background: none; padding: 0; font-size: 11px; line-height: 14px; }
   .obt ha-icon { --mdc-icon-size: 16px; }
   .obsheet { display: flex; gap: var(--ha-space-3, 12px); align-items: flex-start; font-size: 14px; }
   .obsheet ha-icon { color: var(--secondary-text-color); flex: none; }
