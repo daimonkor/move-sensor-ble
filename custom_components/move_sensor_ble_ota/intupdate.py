@@ -15,7 +15,7 @@ import time
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
@@ -171,6 +171,7 @@ class IntegrationUpdate(UpdateEntity):
                 expected = float(saved.get("backup_seconds") or DEFAULT_BACKUP_S)
                 t0 = time.monotonic()
 
+                @callback   # in the event loop: a plain function would run in a worker thread
                 def tick(_now) -> None:
                     pct = backup_percentage(time.monotonic() - t0, expected)
                     if pct != self._attr_update_percentage:
