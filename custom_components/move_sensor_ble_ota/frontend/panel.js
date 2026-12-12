@@ -1338,7 +1338,7 @@ const STYLE = `
          border: 1px solid var(--divider-color); border-radius: 14px; color: var(--secondary-text-color);
          font: inherit; font-size: 12px; font-weight: 500; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
   .ver ha-icon { --mdc-icon-size: 16px; }
-  .ver.upd { color: var(--text-primary-color, #fff); background: var(--warning-color); border-color: var(--warning-color); }
+  .ver.upd { color: rgba(0, 0, 0, 0.87); font-weight: 500; background: var(--warning-color);   /* dark on orange: white was ~2:1 */ border-color: var(--warning-color); }
   .vbadge.upd { color: var(--warning-color); border-color: var(--warning-color); }
   .tab { position: relative; }
   .tab .dot { position: absolute; top: 12px; inset-inline-end: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--warning-color); }
