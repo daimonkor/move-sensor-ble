@@ -27,7 +27,13 @@ CHANGELOG_URL = "https://github.com/daimonkor/move-sensor-ble-ota/blob/main/esph
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([FirmwareUpdate(hass.data[DOMAIN][entry.entry_id])])
+    ents = [FirmwareUpdate(hass.data[DOMAIN][entry.entry_id])]
+    # v1.35: обновление самой интеграции с бэкапом — одно на все датчики
+    from . import intupdate  # noqa: PLC0415
+
+    if intupdate.marketplace_repo(hass) is not None and intupdate.claim(hass):
+        ents.append(intupdate.IntegrationUpdate(hass))
+    async_add_entities(ents)
 
 
 class FirmwareUpdate(OtaEntity, UpdateEntity):

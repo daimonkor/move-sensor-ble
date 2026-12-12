@@ -238,6 +238,11 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     for kind in OtaManager.ISSUES:
         ir.async_delete_issue(hass, DOMAIN, f"{kind}_{entry.entry_id}")
+    # v1.35: последний датчик удалён — вернуть сущность обновления Marketplace, которую мы выключали
+    if not [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]:
+        from . import intupdate  # noqa: PLC0415
+
+        intupdate.hide_marketplace_entity(hass, False)
 
 
 async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:

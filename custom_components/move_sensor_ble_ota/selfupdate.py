@@ -53,7 +53,10 @@ def auto_install(hass: HomeAssistant) -> bool:
 
 
 def update_entity_id(hass: HomeAssistant) -> str | None:
-    """Сущность обновления этой интеграции в Marketplace (unique_id = id репозитория на GitHub)."""
+    """Сущность обновления этой интеграции: своя (v1.35, с бэкапом), иначе Marketplace (unique_id = id репозитория)."""
+    own = er.async_get(hass).async_get_entity_id("update", DOMAIN, f"{DOMAIN}_integration_update")
+    if own and hass.states.get(own) is not None:
+        return own
     try:
         entries = hass.config_entries.async_loaded_entries("marketplace")
         repo = entries[0].runtime_data.repositories.get_by_full_name(REPO) if entries else None
