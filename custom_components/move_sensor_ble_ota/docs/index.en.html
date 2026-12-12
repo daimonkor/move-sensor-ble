@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Move Sensor BLE OTA — документация</title>
+<title>Move Sensor BLE — документация</title>
 <style>
 :root{
   color-scheme:light dark;
@@ -182,7 +182,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
       <svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#3d7bff"/><g transform="translate(3 2.5) scale(.78)" fill="#fff"><circle cx="13.5" cy="3.6" r="2"/><path d="M9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6a2 2 0 0 0-2.5-.8L6 8.3V13h2V9.6z"/></g></svg>
     </div>
     <div>
-      <h1>Move Sensor BLE OTA</h1>
+      <h1>Move Sensor BLE</h1>
       <p>Over-the-air firmware updates and remote settings for a battery motion sensor — over Bluetooth,
          through ESPHome Bluetooth proxies. The sensor sleeps, no Wi-Fi needed.</p>
       <div class="badges">
@@ -283,7 +283,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
       <ol class="steps" style="margin-top:10px">
         <li>The <b>Open your Home Assistant… repository</b> button above opens the repository right in Marketplace (HACS before 2026.11). Without the button: Settings → <b>Marketplace</b> → <b>Add from link</b>.</li>
         <li>Paste the GitHub address of the integration repository, type <b>Integration</b>.</li>
-        <li>Open <b>Move Sensor BLE OTA</b> → <b>Download</b> → restart HA.</li>
+        <li>Open <b>Move Sensor BLE</b> → <b>Download</b> → restart HA.</li>
         <li>Then follow "Setup". Updates appear in Marketplace automatically with each new release.</li>
       </ol>
     </div>
@@ -302,7 +302,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
     <code>brand/</code>, a GitHub release with the version number.</div></div>
   <div class="note"><svg class="i"><use href="#i-refresh"/></svg>
     <div><b>Updating.</b> A new version is a GitHub release. HA shows it under <b>Settings → Updates</b>
-    (to check right away: Marketplace → Move Sensor BLE OTA → ⋮ → <b>Update information</b>) → <b>Update</b> → restart HA.
+    (to check right away: Marketplace → Move Sensor BLE → ⋮ → <b>Update information</b>) → <b>Update</b> → restart HA.
     Entities, settings and statistics are kept.</div></div>
   <h3 style="margin-top:22px">Video</h3>
   <div class="grid g2">
@@ -319,7 +319,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
   <div class="grid g2">
     <div class="card">
       <ol class="steps">
-        <li>Settings → Devices &amp; services → <b>Add integration</b> → <b>Move Sensor BLE OTA</b>.</li>
+        <li>Settings → Devices &amp; services → <b>Add integration</b> → <b>Move Sensor BLE</b>.</li>
         <li><b>Bluetooth address</b> — pick the sensor from the list of discovered ones HA currently hears, or enter it manually.</li>
         <li><b>OTA key</b> — leave empty: <code>move_sensor_ble_ota_key</code> is taken from <code>/config/esphome/secrets.yaml</code>.
             If your ESPHome configs live elsewhere, enter the same key as in the firmware.</li>
@@ -355,7 +355,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
       <b>Manually, with your own file</b>
       <ol class="steps">
         <li>In ESPHome: <b>Install → Manual download → OTA format</b> (<code>*.ota.bin</code>). <code>factory.bin</code> works too — the app part is cut out automatically.</li>
-        <li>Settings → Devices &amp; services → <b>Move Sensor BLE OTA</b> → <b>Configure → "Upload firmware (.bin)"</b>.</li>
+        <li>Settings → Devices &amp; services → <b>Move Sensor BLE</b> → <b>Configure → "Upload firmware (.bin)"</b>.</li>
         <li>Pick the file, keep <b>"Start BLE flashing right away"</b> checked.</li>
         <li>Wait for the sensor to wake up (or wave a hand). ~7 KB/s through a proxy — a 1.25 MB image takes ≈ 3 min.</li>
       </ol>
@@ -630,7 +630,7 @@ curl -X POST -H "Authorization: Bearer $HA_TOKEN" \
 
 <footer>
   <svg class="i" style="color:var(--blue)"><use href="#i-book"/></svg>
-  Move Sensor BLE OTA · integration <code>move_sensor_ble_ota</code> · firmware <code>components/bthome/ble_ota.*</code>
+  Move Sensor BLE · integration <code>move_sensor_ble_ota</code> · firmware <code>components/bthome/ble_ota.*</code>
 </footer>
 
 </main>

@@ -84,13 +84,13 @@ async def _async_auto_install(hass: HomeAssistant, installed: str) -> None:
     latest = install_target(state.state if state else None, dict(state.attributes) if state else {}, installed)
     if latest is None:
         return
-    _LOGGER.info("Auto-update: installing Move Sensor BLE OTA %s (installed %s)", latest, installed)
+    _LOGGER.info("Auto-update: installing Move Sensor BLE %s (installed %s)", latest, installed)
     await hass.services.async_call("update", "install", {"entity_id": eid}, blocking=True)
     persistent_notification.async_create(
         hass,
-        f"Move Sensor BLE OTA {latest} was installed automatically (was v{installed}). "
+        f"Move Sensor BLE {latest} was installed automatically (was v{installed}). "
         "Restart Home Assistant to start using it.",
-        title="Move Sensor BLE OTA updated",
+        title="Move Sensor BLE updated",
         notification_id=NOTIFY_ID,
     )
 
@@ -201,7 +201,7 @@ async def _async_refresh(hass: HomeAssistant, tag: str, installed: str) -> None:
     known = getattr(repo.data, "last_version", None)
     if known and _vkey(str(known)) >= _vkey(tag):
         return   # Marketplace уже знает о новой версии
-    _LOGGER.info("Move Sensor BLE OTA %s is released (installed %s) — refreshing it in the Marketplace",
+    _LOGGER.info("Move Sensor BLE %s is released (installed %s) — refreshing it in the Marketplace",
                  tag, installed)
     await repo.update_repository(ignore_issues=True, force=True)
     await mp.data.async_write()

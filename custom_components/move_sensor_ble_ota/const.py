@@ -1,4 +1,4 @@
-"""Константы интеграции Move Sensor BLE OTA."""
+"""Константы интеграции Move Sensor BLE."""
 
 DOMAIN = "move_sensor_ble_ota"
 

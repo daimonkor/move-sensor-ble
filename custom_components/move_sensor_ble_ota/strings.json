@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Move Sensor BLE OTA",
+        "title": "Move Sensor BLE",
         "description": "BLE OTA for the motion sensor via Bluetooth proxies. Leave the key empty to read move_sensor_ble_ota_key from /config/esphome/secrets.yaml.",
         "data": {
           "address": "Sensor Bluetooth address",
@@ -29,7 +29,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Move Sensor BLE OTA",
+        "title": "Move Sensor BLE",
         "menu_options": {
           "upload": "Upload firmware (.bin)",
           "settings": "Options (key, firmware folder, images kept)"

@@ -1030,7 +1030,7 @@ class MoveSensorBlePanel extends HTMLElement {
     if (cfgId && st[cfgId]) return st[cfgId];
     if (st["update.move_sensor_ble_ota"]) return st["update.move_sensor_ble_ota"];
     return Object.values(st).find((s) => s.entity_id.startsWith("update.") && !own.has(s.entity_id)
-      && /^Move Sensor BLE OTA/i.test((s.attributes && s.attributes.friendly_name) || "")) || null;
+      && /^Move Sensor BLE( OTA)?$/i.test((s.attributes && s.attributes.friendly_name) || "")) || null;
   }
 
   _fillVer() {
@@ -1098,7 +1098,7 @@ class MoveSensorBlePanel extends HTMLElement {
       this._el("div", { class: "abouthead" }, [
         this._el("ha-icon", { icon: "mdi:motion-sensor", class: "bigicon" }),
         this._el("div", {}, [
-          this._el("div", { class: "aname", text: "Move Sensor BLE OTA" }),
+          this._el("div", { class: "aname", text: "Move Sensor BLE" }),
           this._el("div", { class: "note", text: tr("Home Assistant integration for the Move Sensor BLE motion sensor: data and settings over Bluetooth or Wi-Fi, firmware updates over Bluetooth through ESPHome Bluetooth proxies.") }),
         ]),
         this._el("span", { class: upd ? "vbadge upd" : "vbadge", text: `v${ver}` }),

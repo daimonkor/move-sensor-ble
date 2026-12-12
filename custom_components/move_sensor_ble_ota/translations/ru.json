@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Move Sensor BLE OTA",
+        "title": "Move Sensor BLE",
         "description": "Прошивка датчика движения по BLE через Bluetooth-прокси. Ключ можно не вводить — возьмётся move_sensor_ble_ota_key из /config/esphome/secrets.yaml.",
         "data": {
           "address": "Bluetooth-адрес датчика",
@@ -29,7 +29,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Move Sensor BLE OTA",
+        "title": "Move Sensor BLE",
         "menu_options": {
           "upload": "Загрузить прошивку (.bin)",
           "settings": "Параметры (ключ, папка прошивок, сколько хранить)"

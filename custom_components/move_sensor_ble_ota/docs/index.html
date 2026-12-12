@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Move Sensor BLE OTA — документация</title>
+<title>Move Sensor BLE — документация</title>
 <style>
 :root{
   color-scheme:light dark;
@@ -181,7 +181,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
       <svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#3d7bff"/><g transform="translate(3 2.5) scale(.78)" fill="#fff"><circle cx="13.5" cy="3.6" r="2"/><path d="M9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6a2 2 0 0 0-2.5-.8L6 8.3V13h2V9.6z"/></g></svg>
     </div>
     <div>
-      <h1>Move Sensor BLE OTA</h1>
+      <h1>Move Sensor BLE</h1>
       <p>Прошивка по воздуху и удалённые настройки для батарейного датчика движения — по Bluetooth,
          через Bluetooth-прокси ESPHome. Датчик спит, Wi-Fi не нужен.</p>
       <div class="badges">
@@ -282,7 +282,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
       <ol class="steps" style="margin-top:10px">
         <li>Кнопка <b>Open your Home Assistant… repository</b> выше откроет репозиторий прямо в Marketplace (до 2026.11 — в HACS). Без кнопки: Настройки → <b>Marketplace</b> → <b>Добавить по ссылке</b>.</li>
         <li>Вставить адрес GitHub-репозитория интеграции, тип <b>Integration</b>.</li>
-        <li>Открыть <b>Move Sensor BLE OTA</b> → <b>Установить</b> → перезапустить HA.</li>
+        <li>Открыть <b>Move Sensor BLE</b> → <b>Установить</b> → перезапустить HA.</li>
         <li>Дальше — «Как настроить». Обновления придут в Marketplace сами при новом релизе.</li>
       </ol>
     </div>
@@ -301,7 +301,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
     <code>brand/</code>, GitHub-релиз с номером версии.</div></div>
   <div class="note"><svg class="i"><use href="#i-refresh"/></svg>
     <div><b>Обновление.</b> Новая версия — это GitHub-релиз. HA покажет её в <b>Настройки → Обновления</b>
-    (проверить сразу: Marketplace → Move Sensor BLE OTA → ⋮ → <b>Обновить информацию</b>) → <b>Обновить</b> → перезапустить HA.
+    (проверить сразу: Marketplace → Move Sensor BLE → ⋮ → <b>Обновить информацию</b>) → <b>Обновить</b> → перезапустить HA.
     Сущности, настройки и статистика сохраняются.</div></div>
   <h3 style="margin-top:22px">Видео</h3>
   <div class="grid g2">
@@ -318,7 +318,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
   <div class="grid g2">
     <div class="card">
       <ol class="steps">
-        <li>Настройки → Устройства и службы → <b>Добавить интеграцию</b> → <b>Move Sensor BLE OTA</b>.</li>
+        <li>Настройки → Устройства и службы → <b>Добавить интеграцию</b> → <b>Move Sensor BLE</b>.</li>
         <li><b>Bluetooth-адрес</b> — выбрать датчик из списка найденных (их сейчас слышит HA) или вписать вручную.</li>
         <li><b>Ключ OTA</b> — оставить пустым: возьмётся <code>move_sensor_ble_ota_key</code> из <code>/config/esphome/secrets.yaml</code>.
             Если конфиги ESPHome лежат в другом месте — вписать тот же ключ, что в прошивке.</li>
@@ -354,7 +354,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
       <b>Вручную, своим файлом</b>
       <ol class="steps">
         <li>В ESPHome: <b>Install → Manual download → OTA format</b> (<code>*.ota.bin</code>). Подойдёт и <code>factory.bin</code> — приложение вырежется само.</li>
-        <li>Настройки → Устройства и службы → <b>Move Sensor BLE OTA</b> → <b>Настроить → «Загрузить прошивку (.bin)»</b>.</li>
+        <li>Настройки → Устройства и службы → <b>Move Sensor BLE</b> → <b>Настроить → «Загрузить прошивку (.bin)»</b>.</li>
         <li>Выбрать файл, оставить галочку <b>«Сразу запустить прошивку по BLE»</b>.</li>
         <li>Дождаться пробуждения датчика (или помахать рукой). ~7 КБ/с через прокси — образ 1,25 МБ ≈ 3 мин.</li>
       </ol>
@@ -629,7 +629,7 @@ curl -X POST -H "Authorization: Bearer $HA_TOKEN" \
 
 <footer>
   <svg class="i" style="color:var(--blue)"><use href="#i-book"/></svg>
-  Move Sensor BLE OTA · интеграция <code>move_sensor_ble_ota</code> · прошивка <code>components/bthome/ble_ota.*</code>
+  Move Sensor BLE · интеграция <code>move_sensor_ble_ota</code> · прошивка <code>components/bthome/ble_ota.*</code>
 </footer>
 
 </main>

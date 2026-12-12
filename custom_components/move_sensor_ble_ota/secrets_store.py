@@ -83,7 +83,7 @@ def put(name: str, value: str, path: str = SECRETS_PATH) -> None:
     else:
         if not lines or lines[-1].strip():
             lines.append("")
-        lines += ["# Move Sensor BLE: пароль OTA по Wi-Fi / ключ шифрования API (интеграция Move Sensor BLE OTA)",
+        lines += ["# Move Sensor BLE: пароль OTA по Wi-Fi / ключ шифрования API (интеграция Move Sensor BLE)",
                   new_line]
     if os.path.exists(path):
         shutil.copy2(path, f"{path}.bak_before_{name}_{time.strftime('%Y%m%d_%H%M%S')}")

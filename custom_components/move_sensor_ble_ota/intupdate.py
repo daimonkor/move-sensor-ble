@@ -83,8 +83,8 @@ def release(hass: HomeAssistant) -> None:
 
 class IntegrationUpdate(UpdateEntity):
     _attr_has_entity_name = False
-    _attr_name = "Move Sensor BLE OTA"
-    _attr_title = "Move Sensor BLE OTA"
+    _attr_name = "Move Sensor BLE"
+    _attr_title = "Move Sensor BLE"
     _attr_unique_id = UNIQUE_ID
     _attr_should_poll = True
     _attr_entity_picture = f"/api/brands/integration/{DOMAIN}/icon.png"
@@ -145,19 +145,19 @@ class IntegrationUpdate(UpdateEntity):
             if backup:
                 from homeassistant.components.backup import async_get_manager  # noqa: PLC0415
 
-                _LOGGER.info("Backup before Move Sensor BLE OTA %s", target)
+                _LOGGER.info("Backup before Move Sensor BLE %s", target)
                 try:
                     await async_get_manager(self.hass).async_create_automatic_backup()
                 except Exception as err:  # noqa: BLE001
                     raise HomeAssistantError(f"Backup failed, the update was not installed: {err}") from err
-            _LOGGER.info("Installing Move Sensor BLE OTA %s (installed %s)", target, self.installed_version)
+            _LOGGER.info("Installing Move Sensor BLE %s (installed %s)", target, self.installed_version)
             await repo.async_install_repository(ref=target)
         finally:
             self._attr_in_progress = False
             self.async_write_ha_state()
         persistent_notification.async_create(
             self.hass,
-            f"Move Sensor BLE OTA {target} is installed. Restart Home Assistant to start using it.",
-            title="Move Sensor BLE OTA updated",
+            f"Move Sensor BLE {target} is installed. Restart Home Assistant to start using it.",
+            title="Move Sensor BLE updated",
             notification_id=NOTIFY_ID,
         )

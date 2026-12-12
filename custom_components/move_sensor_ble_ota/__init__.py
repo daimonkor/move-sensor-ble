@@ -1,4 +1,4 @@
-"""Move Sensor BLE OTA — прошивка датчика движения по BLE через Bluetooth-прокси.
+"""Move Sensor BLE — прошивка датчика движения по BLE через Bluetooth-прокси.
 
 Загрузка прошивки:
   * положить .bin в /config/esphome/ota/ (берётся самый свежий), или

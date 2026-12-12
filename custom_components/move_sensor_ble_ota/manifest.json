@@ -1,6 +1,6 @@
 {
   "domain": "move_sensor_ble_ota",
-  "name": "Move Sensor BLE OTA",
+  "name": "Move Sensor BLE",
   "codeowners": [
     "@daimonkor"
   ],
