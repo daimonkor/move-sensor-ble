@@ -77,10 +77,12 @@ def _firmware_rows(fw: str | None, entry_id: str) -> list:
         fw,
         # v1.18.1: этап сборки/прошивки на всех шагах (у самой «Firmware» процент — только при прошивке)
         {"type": "attribute", "entity": fw, "attribute": "ota_status", "name": "OTA status", "icon": "mdi:progress-upload"},
-        {"type": "button", "name": "Install firmware (with backup)", "icon": "mdi:download", "action_name": "Install",
-         "tap_action": {"action": "perform-action", "perform_action": "update.install",
-                        "target": {"entity_id": fw}, "data": {"backup": True},
-                        "confirmation": {"text": "Build and flash the sensor firmware? The current firmware is backed up first."}}},
+        # v1.35.4: only while an update is offered — otherwise HA refuses update.install («No update available»)
+        {"type": "conditional", "conditions": [{"entity": fw, "state": "on"}],
+         "row": {"type": "button", "name": "Install firmware (with backup)", "icon": "mdi:download", "action_name": "Install",
+                 "tap_action": {"action": "perform-action", "perform_action": "update.install",
+                                "target": {"entity_id": fw}, "data": {"backup": True},
+                                "confirmation": {"text": "Build and flash the sensor firmware? The current firmware is backed up first."}}}},
         {"type": "button", "name": "Build only (check)", "icon": "mdi:hammer-wrench", "action_name": "Build",
          "tap_action": {"action": "perform-action", "perform_action": f"{DOMAIN}.build_and_flash",
                         "data": {"config_entry_id": entry_id, "start": False}}},
