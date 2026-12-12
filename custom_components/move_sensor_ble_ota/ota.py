@@ -851,6 +851,9 @@ class OtaManager:
         self.last_motion: datetime | None = None
         self.motion_count: int | None = None      # последний виденный счётчик из своего блока
         self.charging_flag: bool = False          # v1.26: бит «заряжается» из последнего пакета
+        # v1.34: работа от батареи с последней зарядки: когда сняли с зарядки и сколько было %;
+        # на зарядке — когда поставили. approx — момент угадан (рост % без флага, первый запуск)
+        self.on_battery: dict = {}                 # {"since", "pct", "approx", "charging_since"}
         # --- авто-окно рекламы (2026-11-14): по RSSI и пропущенным климат-пакетам
         self.auto_window: bool = True
         self.rssi_hist: list[int] = []            # RSSI последних пакетов (новый packet id)
@@ -943,6 +946,10 @@ class OtaManager:
         self.last_motion = dt_util.parse_datetime(ts_lm) if ts_lm else None
         self.motion_count = data.get("motion_count")
         self.charging_flag = bool(data.get("charging"))
+        self.on_battery = data.get("on_battery") if isinstance(data.get("on_battery"), dict) else {}
+        if not self.on_battery and self.batt_hist and not self.charging_flag:
+            # обновление с версии без счётчика: история % идёт с последней зарядки — её начало и берём
+            self.on_battery = {"since": round(self.batt_hist[0][0]), "pct": self.batt_hist[0][1], "approx": True}
         aw = data.get("auto_window") or {}
         self.auto_window = aw.get("on", True)
         self.rssi_hist = aw.get("rssi") or []
@@ -1018,6 +1025,7 @@ class OtaManager:
                 "last_motion": self.last_motion.isoformat() if self.last_motion else None,
                 "motion_count": self.motion_count,
                 "charging": self.charging_flag,
+                "on_battery": self.on_battery,
                 "auto_window": {
                     "on": self.auto_window,
                     "rssi": self.rssi_hist,
@@ -1131,6 +1139,56 @@ class OtaManager:
 
     def charge_info(self) -> dict:
         return {"charging": self.charging}
+
+    def _track_on_battery(self, pct, now: datetime, was_charging: bool) -> None:
+        """v1.34: с какого момента датчик работает от батареи. Сброс — когда датчик снят с зарядки
+        (флаг прошивки 1.9.0+) или, у прошивки без флага, когда % вырос больше чем на 5."""
+        ts = round(now.timestamp())
+        ob = self.on_battery
+        if self.charging:
+            if not was_charging or not ob.get("charging_since"):
+                self.on_battery = {"charging_since": ts, "start_pct": pct}
+                _LOGGER.info("%s: on the charger", self.name)
+            return
+        if was_charging:
+            self.on_battery = {"since": ts, "pct": pct, "approx": False}
+            _LOGGER.info("%s: off the charger at %s %%", self.name, pct)
+            return
+        if not ob.get("since"):
+            # первый пакет без истории: считаем с него (приблизительно — когда заряжали, не знаем)
+            self.on_battery = {"since": ts, "pct": pct, "approx": True}
+            return
+        if pct is None:
+            return
+        if ob.get("pct") is None:
+            ob["pct"] = pct
+        elif not self.charging_supported and self.batt_hist and pct > self.batt_hist[-1][1] + 5:
+            # старая прошивка: зарядку видно только по росту % — момент с точностью до пакета
+            self.on_battery = {"since": ts, "pct": pct, "approx": True}
+            _LOGGER.info("%s: battery rose to %s %% — counted as charged", self.name, pct)
+
+    def on_battery_info(self) -> dict:
+        """Для сенсора On battery since и панели: с какого времени от батареи, сколько % ушло."""
+        ob = self.on_battery
+        pct = self.data_value("battery")
+        info = {"charging": self.charging}
+        if self.charging:
+            cs = ob.get("charging_since")
+            info["charging_since"] = dt_util.utc_from_timestamp(cs).isoformat() if cs else None
+            return info
+        since = ob.get("since")
+        info["since"] = dt_util.utc_from_timestamp(since).isoformat() if since else None
+        info["approximate"] = bool(ob.get("approx"))
+        info["start_percent"] = ob.get("pct")
+        if since:
+            info["days"] = round((dt_util.utcnow().timestamp() - since) / 86400, 2)
+        if ob.get("pct") is not None and pct is not None:
+            info["used_percent"] = max(0, round(ob["pct"] - pct))
+        return info
+
+    def on_battery_since(self) -> datetime | None:
+        since = None if self.charging else self.on_battery.get("since")
+        return dt_util.utc_from_timestamp(since) if since else None
 
     def battery_remaining_mah(self) -> float | None:
         """Остаток, мА·ч = ёмкость × процент — так же, как li_battery на датчике (remaining)."""
@@ -2211,6 +2269,7 @@ class OtaManager:
             self.occupied = occ
         # свежее срабатывание PIR: счётчик из своего блока изменился (v1.14.2)
         mc = parsed.get("motion_count")
+        was_charging = self.charging
         if mc is not None and self.charging_supported:
             # 1.9.0: старший бит — «заряжается», счётчик 7 бит
             was = self.charging
@@ -2229,6 +2288,7 @@ class OtaManager:
         # На зарядке (флаг датчика) % растёт и врёт — историю сбрасываем и не пишем,
         # новый тренд начнётся с первого пакета после снятия с зарядки.
         pct = parsed.get("battery")
+        self._track_on_battery(pct, now, was_charging)
         if pct is not None and self.charging:
             self.batt_hist = []
         elif pct is not None:

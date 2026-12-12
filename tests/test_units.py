@@ -150,3 +150,80 @@ def test_unpack_battery_old_and_new_firmware():
     new = old + (2).to_bytes(2, "little")                    # 1.8.0: + refresh
     vals, rev = BAT_NS["unpack_battery"](new)
     assert vals["motion_refresh"] == 2 and rev == 25
+
+
+# ---------------- on battery since the last charge (1.34) ----------------
+def _class_methods(path: str, cls: str, names: set[str], extra: dict) -> dict:
+    tree = ast.parse(open(path, encoding="utf-8").read())
+    body = [f for c in tree.body if isinstance(c, ast.ClassDef) and c.name == cls
+            for f in c.body if isinstance(f, ast.FunctionDef) and f.name in names]
+    for f in body:
+        f.decorator_list = []
+    ns: dict = {**extra}
+    exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"), ns)  # noqa: S102
+    return ns
+
+
+def _ob_mgr(charging_supported: bool = True):
+    import datetime as _dt
+    import logging
+
+    clock = {"now": 1_000_000.0}
+    dt_util = types.SimpleNamespace(
+        utc_from_timestamp=lambda ts: _dt.datetime.fromtimestamp(ts, _dt.timezone.utc),
+        utcnow=lambda: _dt.datetime.fromtimestamp(clock["now"], _dt.timezone.utc))
+    ns = _class_methods(OTA, "OtaManager", {"_track_on_battery", "on_battery_info", "on_battery_since"},
+                        {"dt_util": dt_util, "_LOGGER": logging.getLogger("t"), "datetime": _dt.datetime})
+
+    class M:
+        name = "t"
+        on_battery: dict = {}
+        batt_hist: list = []
+        charging = False
+        pct = None
+
+        def data_value(self, key):
+            return self.pct
+
+    M.charging_supported = charging_supported
+    for k in ("_track_on_battery", "on_battery_info", "on_battery_since"):
+        setattr(M, k, ns[k])
+    m = M()
+    m.on_battery, m.batt_hist = {}, []
+
+    def packet(pct, charging=False, at=None):
+        import datetime as _d
+        was = m.charging
+        m.charging = charging
+        if at is not None:
+            clock["now"] = at
+        if pct is not None:
+            m.pct = pct
+        m._track_on_battery(pct, _d.datetime.fromtimestamp(clock["now"], _d.timezone.utc), was)
+        if pct is not None and not charging:
+            m.batt_hist.append([clock["now"], pct])
+    return m, packet, clock
+
+
+def test_on_battery_resets_when_unplugged():
+    m, packet, clock = _ob_mgr()
+    packet(80, at=1_000_000)
+    assert m.on_battery_info()["approximate"] is True          # first packet: charge time unknown
+    packet(70, charging=True, at=1_100_000)
+    info = m.on_battery_info()
+    assert info["charging"] and info["charging_since"] and m.on_battery_since() is None
+    packet(100, charging=False, at=1_200_000)                   # off the charger
+    packet(96, at=1_200_000 + 2 * 86400)
+    info = m.on_battery_info()
+    assert info["approximate"] is False and info["start_percent"] == 100 and info["used_percent"] == 4
+    assert info["days"] == 2.0 and m.on_battery_since().timestamp() == 1_200_000
+
+
+def test_on_battery_old_firmware_counts_a_rise_as_charge():
+    m, packet, _ = _ob_mgr(charging_supported=False)
+    packet(50, at=1_000_000)
+    packet(49, at=1_010_000)
+    packet(95, at=1_020_000)                                    # +46 % without a flag: it was charged
+    assert m.on_battery_since().timestamp() == 1_020_000 and m.on_battery_info()["start_percent"] == 95
+    packet(97, at=1_030_000)                                    # noise of a few % does not reset
+    assert m.on_battery_since().timestamp() == 1_020_000

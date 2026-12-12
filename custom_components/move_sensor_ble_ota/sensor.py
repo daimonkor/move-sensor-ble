@@ -36,7 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         BrownoutCountSensor(mgr), CrashCountSensor(mgr), LastResetReasonSensor(mgr), LastSeenSensor(mgr),
         PowerLossSensor(mgr), PowerLossCountSensor(mgr),   # v1.31: журнал сбоев питания
         PowerReportSensor(mgr), PowerTestSensor(mgr),       # v1.32: отчёт о сбое и тест питания
-        BatteryDaysLeftSensor(mgr), BatteryRemainingSensor(mgr), MotionEventsTodaySensor(mgr), WakesTodaySensor(mgr), DeviceIdSensor(mgr),
+        BatteryDaysLeftSensor(mgr), BatteryRemainingSensor(mgr), OnBatterySinceSensor(mgr), MotionEventsTodaySensor(mgr), WakesTodaySensor(mgr), DeviceIdSensor(mgr),
         LastMotionSensor(mgr),
         DataSensor(mgr, "temperature", "Temperature", SensorDeviceClass.TEMPERATURE, "°C", 1),
         DataSensor(mgr, "humidity", "Humidity", SensorDeviceClass.HUMIDITY, PERCENTAGE, 1),
@@ -467,6 +467,28 @@ class BatteryDaysLeftSensor(OtaEntity, SensorEntity):
         f = self.mgr.battery_forecast()
         f.pop("days_left", None)
         return f
+
+
+class OnBatterySinceSensor(OtaEntity, SensorEntity):
+    """v1.34: с какого момента датчик работает от батареи — снят с зарядки (флаг прошивки 1.9.0+;
+    у старой прошивки — рост Battery % больше чем на 5). На зарядке — пусто (attribute charging_since)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:battery-clock-outline"
+
+    def __init__(self, mgr) -> None:
+        super().__init__(mgr, "on_battery_since", "On battery since")
+
+    @property
+    def native_value(self):
+        return self.mgr.on_battery_since()
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        info = self.mgr.on_battery_info()
+        info.pop("since", None)
+        info.pop("days", None)   # меняется каждую минуту — в истории не нужно, панель считает сама
+        return info
 
 
 class BatteryRemainingSensor(OtaEntity, SensorEntity):

@@ -11,6 +11,13 @@
 // a missing translation falls back to English. Entity names stay as they are (English).
 const I18N = {
   ru: {
+    "On battery {t}": "От батареи {t}", "On the charger {t}": "На зарядке {t}",
+    "{d} d {h} h": "{d} д {h} ч", "{h} h {m} min": "{h} ч {m} мин", "{m} min": "{m} мин",
+    "Since {when}, it was at {p} %. Used {u} %.": "С {when}, тогда было {p} %. Израсходовано {u} %.",
+    "Since {when}.": "С {when}.",
+    "The exact charge time is unknown: counting from when the integration saw a charged battery.": "Точное время зарядки неизвестно: отсчёт с момента, когда интеграция увидела заряженную батарею.",
+    "The counter starts again when the sensor comes off the charger.": "Счётчик начнётся заново, когда датчик снимут с зарядки.",
+    "On battery since the last charge": "Работает от батареи с последней зарядки",
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
     "Temperature & humidity": "Температура и влажность",
@@ -85,6 +92,13 @@ const I18N = {
     "All settings": "Все настройки",
   },
   uk: {
+    "On battery {t}": "Від батареї {t}", "On the charger {t}": "На зарядці {t}",
+    "{d} d {h} h": "{d} д {h} год", "{h} h {m} min": "{h} год {m} хв", "{m} min": "{m} хв",
+    "Since {when}, it was at {p} %. Used {u} %.": "З {when}, тоді було {p} %. Витрачено {u} %.",
+    "Since {when}.": "З {when}.",
+    "The exact charge time is unknown: counting from when the integration saw a charged battery.": "Точний час заряджання невідомий: відлік із моменту, коли інтеграція побачила заряджену батарею.",
+    "The counter starts again when the sensor comes off the charger.": "Лічильник почнеться знову, коли датчик знімуть із зарядки.",
+    "On battery since the last charge": "Працює від батареї з останнього заряджання",
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
     "Temperature & humidity": "Температура і вологість",
@@ -224,7 +238,8 @@ const LAYOUT_KEYS = new Set([
   ...GROUPS.flatMap((g) => [...g.rows, ...g.more]),
   ...SECTIONS.flatMap((s) => s.keys || []),
   "firmware", "ota_status", "ota_progress", "firmware_version", "ota_flash", "ota_build_flash", "ota_cancel",
-  "integration_auto_update",   // v1.29.2: on the «About» tab
+  "integration_auto_update",
+  "on_battery_since",   // v1.34: the Battery tile and sheet show it as «On battery 5 d 3 h»   // v1.29.2: on the «About» tab
   "power_report", "power_report_build", "power_test_run", "last_power_loss", "power_loss_count", "power_test",   // v1.32: in the «Power» section, not as tiles
 ]);
 
@@ -243,7 +258,7 @@ class MoveSensorBlePanel extends HTMLElement {
   }
 
   connectedCallback() {
-    this._tick = setInterval(() => this._fillSince(), 15000);   // the relative time moves on without a state change
+    this._tick = setInterval(() => { this._fillSince(); this._fillOnBattery(); }, 15000);   // the relative time moves on without a state change
     window.addEventListener("hashchange", this._onHash);
     window.addEventListener("keydown", this._onKey);
     if (window.visualViewport) {
@@ -317,6 +332,43 @@ class MoveSensorBlePanel extends HTMLElement {
   _charging() {
     const b = this._st("battery");
     return !!(b && b.attributes && b.attributes.charging === true);
+  }
+
+  // v1.34: how long the sensor has run on battery since it came off the charger (or how long it has charged)
+  _onBattery() {
+    const st = this._st("on_battery_since");
+    if (!st) return null;
+    const a = st.attributes || {};
+    const charging = this._charging();
+    const t = Date.parse(charging ? a.charging_since : st.state);
+    if (isNaN(t)) return null;
+    return { charging, t, sec: Math.max(0, (Date.now() - t) / 1000), approx: !!a.approximate,
+             start: a.start_percent, used: a.used_percent };
+  }
+
+  _dur(sec) {
+    const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return d ? tr("{d} d {h} h", { d, h: h % 24 }) : h ? tr("{h} h {m} min", { h, m: m % 60 }) : tr("{m} min", { m });
+  }
+
+  _obText(short) {
+    const ob = this._onBattery();
+    if (!ob) return "";
+    const t = (ob.approx && !ob.charging ? "≈ " : "") + this._dur(ob.sec);
+    if (short) return t;
+    return ob.charging ? tr("On the charger {t}", { t }) : tr("On battery {t}", { t });
+  }
+
+  _obNote() {
+    const ob = this._onBattery();
+    if (!ob) return "";
+    if (ob.charging) return tr("The counter starts again when the sensor comes off the charger.");
+    const lang = (this._hass.locale && this._hass.locale.language) || this._hass.language || "en";
+    const when = new Date(ob.t).toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    let s = ob.start != null && ob.used != null ? tr("Since {when}, it was at {p} %. Used {u} %.", { when, p: Math.round(ob.start), u: ob.used })
+      : tr("Since {when}.", { when });
+    if (ob.approx) s += " " + tr("The exact charge time is unknown: counting from when the integration saw a charged battery.");
+    return s;
   }
 
   // «Move Sensor BLE Keep time» -> «Keep time»
@@ -596,6 +648,11 @@ class MoveSensorBlePanel extends HTMLElement {
         wrap.appendChild(this._el("div", { class: "chg" + (this._narrow ? " narrow" : ""), role: "status",
           title: tr("On the charger. Days left comes back once it is unplugged.") },
           [this._el("ha-icon", { icon: "mdi:lightning-bolt" }), this._narrow ? null : this._el("span", { text: tr("Charging") })]));
+      } else if (key === "bat" && this._onBattery()) {
+        // v1.34: how long on battery since the last charge; the text moves on in _fillSince
+        this._obPill = this._el("div", { class: "obt" + (this._narrow ? " narrow" : ""), title: tr("On battery since the last charge") },
+          [this._el("ha-icon", { icon: "mdi:battery-clock-outline" }), this._el("span")]);
+        wrap.appendChild(this._obPill);
       }
       if (key === "motion" && this._narrow) {
         this._since = this._el("div", { class: "since", "aria-hidden": "true" },
@@ -810,6 +867,20 @@ class MoveSensorBlePanel extends HTMLElement {
     if (span.textContent !== txt) span.textContent = txt;
   }
 
+  _fillOnBattery() {
+    if (this._obPill && this._obPill.isConnected) {
+      const t = this._obText(true), span = this._obPill.querySelector("span");
+      this._obPill.hidden = !t;
+      if (span.textContent !== t) span.textContent = t;
+    }
+    if (this._obSheet && this._obSheet.isConnected) {
+      const [title, sub] = this._obSheet.querySelectorAll("div > div");
+      const t = this._obText(false), n = this._obNote();
+      if (title.textContent !== t) title.textContent = t;
+      if (sub.textContent !== n) sub.textContent = n;
+    }
+  }
+
   _refreshLive() {
     // charging guess flipped: rebuild the Overview so the Battery tile gets / loses its mark
     const chg = this._charging();
@@ -823,6 +894,7 @@ class MoveSensorBlePanel extends HTMLElement {
     this._fillVer();
     if (this._auSwitch && this._auSwitch.isConnected) this._fillAutoUpdate();
     this._fillSince();
+    this._fillOnBattery();
     this._fillPending();
     if (this._sync && this._sync.isConnected) {
       const st = this._st("settings_status");
@@ -1159,6 +1231,12 @@ class MoveSensorBlePanel extends HTMLElement {
                                   state_content: ["state", "last_changed"] }));
     if (this._sheet === "bat" && this._charging()) body.appendChild(this._el("p", { class: "chgnote",
       text: tr("On the charger. Days left comes back once it is unplugged.") }));
+    if (this._sheet === "bat" && this._onBattery()) {
+      this._obSheet = this._el("div", { class: "obsheet", role: "status" }, [
+        this._el("ha-icon", { icon: this._charging() ? "mdi:battery-charging" : "mdi:battery-clock-outline" }),
+        this._el("div", {}, [this._el("div", { class: "obtitle" }), this._el("div", { class: "attsub" })])]);
+      body.appendChild(this._obSheet);
+    }
     body.appendChild(this._card({ type: "history-graph", hours_to_show: 24, entities: [{ entity: id, name: tr(sh.title) }] }));
     const info = sh.info.map((k) => this._id(k)).filter(Boolean);
     if (info.length) body.appendChild(this._card({ type: "glance", show_name: true, show_state: true,
@@ -1172,6 +1250,7 @@ class MoveSensorBlePanel extends HTMLElement {
     this._sheetEl = scrim;
     this._keyboard();
     this._fillPending();
+    this._fillOnBattery();
     setTimeout(() => close.focus(), 0);
     // keep a focused field above the on-screen keyboard
     body.addEventListener("focusin", (e) => {
@@ -1251,6 +1330,16 @@ const STYLE = `
          color: var(--success-color, #43a047); background: rgba(var(--rgb-success-color, 67, 160, 71), 0.15); }
   .chg.narrow { padding: 0 4px; inset-inline-end: 48px; }
   .chg ha-icon { --mdc-icon-size: 16px; }
+  .obt { position: absolute; top: 12px; inset-inline-end: 52px; display: flex; align-items: center; gap: 2px;
+         height: 24px; padding: 0 8px 0 4px; border-radius: 12px; font-size: 12px; font-weight: 500; pointer-events: none;
+         color: var(--secondary-text-color); background: var(--secondary-background-color); white-space: nowrap; }
+  .obt.narrow { inset-inline-end: auto; inset-inline-start: 8px; top: 8px; padding: 0 6px; font-size: 11px; }
+  .obt.narrow ha-icon { display: none; }   /* half-width phone tile: the icon sits in the middle, keep the corner small */
+  .obt[hidden] { display: none; }
+  .obt ha-icon { --mdc-icon-size: 16px; }
+  .obsheet { display: flex; gap: var(--ha-space-3, 12px); align-items: flex-start; font-size: 14px; }
+  .obsheet ha-icon { color: var(--secondary-text-color); flex: none; }
+  .obtitle { font-weight: 500; }
   .chgnote { margin: 0; color: var(--success-color, #43a047); font-size: 13px; }
   .attention[hidden] { display: none; }
   .attention { border-radius: var(--ha-card-border-radius, 12px); padding: var(--ha-space-3, 12px) var(--ha-space-4, 16px);

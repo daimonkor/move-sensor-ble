@@ -238,6 +238,9 @@
       "battery_days_left": {
         "name": "Battery days left"
       },
+      "on_battery_since": {
+        "name": "On battery since"
+      },
       "motion_events_today": {
         "name": "Motion events today"
       },
