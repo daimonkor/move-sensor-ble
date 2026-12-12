@@ -16,7 +16,7 @@
   "integration_type": "device",
   "iot_class": "local_push",
   "requirements": [],
-  "version": "1.35.4",
+  "version": "1.35.5",
   "after_dependencies": [
     "bthome",
     "esphome",

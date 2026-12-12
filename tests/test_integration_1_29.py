@@ -243,3 +243,16 @@ TOT = _exec(_nodes(OTA, {"_dur_text", "flash_total_text"}), {})
 ])
 def test_flash_total_text(lf, want):
     assert TOT["flash_total_text"](lf) == want
+
+
+# ---------------- integration update: smooth backup percent (1.35.5) ----------------
+BK = _exec(_nodes(os.path.join(PKG, "intupdate.py"), {"BACKUP_SHARE", "backup_percentage"}), {})
+
+
+def test_backup_percentage_smooth_and_capped():
+    f = BK["backup_percentage"]
+    seq = [f(t, 100) for t in range(0, 1000, 5)]
+    assert seq[0] == 0 and seq == sorted(seq)          # never goes back
+    assert f(50, 100) == 40 and f(100, 100) == 80      # 95 % of the share at the expected time
+    assert max(seq) < BK["BACKUP_SHARE"]               # the last step belongs to the install
+    assert f(10_000, 100) == BK["BACKUP_SHARE"] - 1

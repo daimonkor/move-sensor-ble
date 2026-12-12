@@ -11,12 +11,15 @@ from __future__ import annotations
 
 from datetime import timedelta
 import logging
+import time
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 
@@ -81,6 +84,21 @@ def release(hass: HomeAssistant) -> None:
     hass.data.pop(_FLAG, None)
 
 
+# v1.35.5: a smooth percent instead of «Preparing». HA gives no percent for a backup, so the bar runs by time
+# against the last backup's duration (0–85 %), then the install itself (85–100 %).
+BACKUP_SHARE = 85
+DEFAULT_BACKUP_S = 150.0
+
+
+def backup_percentage(elapsed: float, expected: float) -> int:
+    """0…BACKUP_SHARE-1 by time; past the expected duration it keeps creeping, never reaching the end."""
+    expected = max(expected, 1.0)
+    if elapsed <= expected:
+        return int(BACKUP_SHARE * 0.95 * elapsed / expected)
+    over = (elapsed - expected) / expected          # 0 → ∞
+    return min(BACKUP_SHARE - 1, int(BACKUP_SHARE * (0.95 + 0.05 * over / (1 + over))))
+
+
 class IntegrationUpdate(UpdateEntity):
     _attr_has_entity_name = False
     _attr_name = "Move Sensor BLE"
@@ -141,20 +159,45 @@ class IntegrationUpdate(UpdateEntity):
         if not target or target == self.installed_version:
             raise HomeAssistantError(f"{target} is already installed.")
         self._attr_in_progress = True
+        self._attr_update_percentage = 0 if backup else BACKUP_SHARE
         self.async_write_ha_state()
+        unsub = None
         try:
             if backup:
                 from homeassistant.components.backup import async_get_manager  # noqa: PLC0415
 
-                _LOGGER.info("Backup before Move Sensor BLE %s", target)
+                store = Store(self.hass, 1, f"{DOMAIN}.integration_update")
+                saved = await store.async_load() or {}
+                expected = float(saved.get("backup_seconds") or DEFAULT_BACKUP_S)
+                t0 = time.monotonic()
+
+                def tick(_now) -> None:
+                    pct = backup_percentage(time.monotonic() - t0, expected)
+                    if pct != self._attr_update_percentage:
+                        self._attr_update_percentage = pct
+                        self.async_write_ha_state()
+
+                unsub = async_track_time_interval(self.hass, tick, timedelta(seconds=1))
+                _LOGGER.info("Backup before Move Sensor BLE %s (about %.0f s)", target, expected)
                 try:
                     await async_get_manager(self.hass).async_create_automatic_backup()
                 except Exception as err:  # noqa: BLE001
                     raise HomeAssistantError(f"Backup failed, the update was not installed: {err}") from err
+                finally:
+                    unsub()
+                    unsub = None
+                await store.async_save({"backup_seconds": round(time.monotonic() - t0, 1)})
+                self._attr_update_percentage = BACKUP_SHARE
+                self.async_write_ha_state()
             _LOGGER.info("Installing Move Sensor BLE %s (installed %s)", target, self.installed_version)
             await repo.async_install_repository(ref=target)
+            self._attr_update_percentage = 100
+            self.async_write_ha_state()
         finally:
+            if unsub is not None:
+                unsub()
             self._attr_in_progress = False
+            self._attr_update_percentage = None
             self.async_write_ha_state()
         persistent_notification.async_create(
             self.hass,
