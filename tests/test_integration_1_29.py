@@ -179,3 +179,35 @@ def test_selfupdate_vkey():
 ])
 def test_install_target(state, attrs, installed, expected):
     assert SU["install_target"](state, attrs, installed) == expected
+
+
+# ---------------- release notes in the HA language (1.35.2) ----------------
+NOTES = _exec(_nodes(SELF, {"_LANG_SUMMARY", "_DETAILS", "localize_notes"}), {"re": re})
+_BODY = """Short title.
+
+- English item.
+
+<details><summary>Русский</summary>
+
+- Пункт по-русски.
+</details>
+<details><summary>Українська</summary>
+
+- Пункт українською.
+</details>
+"""
+
+
+@pytest.mark.parametrize(("lang", "want"), [
+    ("ru", "- Пункт по-русски."), ("uk", "- Пункт українською."),
+    ("en", "Short title.\n\n- English item."), ("de", "Short title.\n\n- English item."),
+    (None, "Short title.\n\n- English item."), ("en-GB", "Short title.\n\n- English item."),
+])
+def test_localize_notes(lang, want):
+    assert NOTES["localize_notes"](_BODY, lang) == want
+
+
+def test_localize_notes_plain_body_and_other_details():
+    assert NOTES["localize_notes"]("Only English.", "ru") == "Only English."
+    other = "Text\n<details><summary>Log</summary>x</details>"
+    assert NOTES["localize_notes"](other, "ru").endswith("</details>")

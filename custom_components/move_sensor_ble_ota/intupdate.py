@@ -130,7 +130,8 @@ class IntegrationUpdate(UpdateEntity):
         from . import selfupdate  # noqa: PLC0415
 
         v = self.latest_version
-        return await selfupdate.async_release_notes(self.hass, v) if v else None
+        body = await selfupdate.async_release_notes(self.hass, v) if v else None
+        return selfupdate.localize_notes(body, self.hass.config.language) if body is not None else None
 
     async def async_install(self, version: str | None, backup: bool, **kwargs) -> None:
         repo = self._repo or marketplace_repo(self.hass)

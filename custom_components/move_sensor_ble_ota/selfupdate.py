@@ -186,6 +186,26 @@ async def async_release_notes(hass: HomeAssistant, tag: str) -> str | None:
     return body
 
 
+# v1.35.2: one release body holds every language. English first, then collapsible blocks
+#   <details><summary>Русский</summary> … </details>   <details><summary>Українська</summary> … </details>
+# GitHub shows them folded; Home Assistant shows only the block of its own language (else English).
+_LANG_SUMMARY = {"русский": "ru", "українська": "uk", "english": "en"}
+_DETAILS = re.compile(r"<details[^>]*>\s*<summary>(.*?)</summary>(.*?)</details>\s*", re.S | re.I)
+
+
+def localize_notes(body: str, lang: str | None) -> str:
+    """The part of a release body in `lang` (ru, uk, en-GB…); English when there is none."""
+    lang = (lang or "en").split("-")[0].lower()
+    parts: dict[str, str] = {}
+    for m in _DETAILS.finditer(body or ""):
+        code = _LANG_SUMMARY.get(re.sub(r"<[^>]+>", "", m.group(1)).strip().lower())
+        if code:
+            parts[code] = m.group(2).strip()
+    base = _DETAILS.sub(lambda m: "" if _LANG_SUMMARY.get(
+        re.sub(r"<[^>]+>", "", m.group(1)).strip().lower()) else m.group(0), body or "").strip()
+    return parts.get(lang) or base
+
+
 async def async_check(hass: HomeAssistant, installed: str) -> None:
     try:
         tag = await _latest_release(hass)

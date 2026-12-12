@@ -506,7 +506,8 @@ class ReleaseNotesView(HomeAssistantView):
         body = await selfupdate.async_release_notes(self.hass, tag)
         if body is None:
             return self.json_message("not available", 503)
-        return self.json({"tag": tag, "body": body})
+        lang = request.query.get("lang") or self.hass.config.language
+        return self.json({"tag": tag, "body": selfupdate.localize_notes(body, lang)})
 
 
 class StatusView(HomeAssistantView):

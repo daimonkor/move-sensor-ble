@@ -1164,7 +1164,7 @@ class MoveSensorBlePanel extends HTMLElement {
     const notes = this._el("div", { class: "note", text: tr("Loading…") });
     main.appendChild(card([this._el("h2", { class: "ah2", text: tr("What's new in v{v}", { v: ver }) }), notes]));
     // v1.34.8: through Home Assistant (cached there) — the browser's own GitHub quota ran out after a busy hour
-    this._hass.callApi("GET", `move_sensor_ble_ota/release_notes?tag=v${encodeURIComponent(ver)}`)
+    this._hass.callApi("GET", `move_sensor_ble_ota/release_notes?tag=v${encodeURIComponent(ver)}&lang=${encodeURIComponent(this._hass.language || "en")}`)
       .then((js) => {
         const md = document.createElement("ha-markdown");
         md.content = js.body || "";
