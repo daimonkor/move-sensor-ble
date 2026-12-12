@@ -743,6 +743,18 @@ def same_value(key: str, a, b) -> bool:
     return int(round(float(a))) == int(round(float(b)))
 
 
+
+def _dur_text(sec: float) -> str:
+    return f"{sec:.0f} s" if sec < 120 else f"{sec / 60:.1f} min" if sec < 3600 else f"{sec / 3600:.1f} h"
+
+
+def flash_total_text(lf: dict) -> str | None:
+    """v1.35.4: «total 12 min, 2 attempts» — the whole install, when it differs from the flash itself."""
+    total, tries, secs = lf.get("total_seconds"), lf.get("attempts") or 0, lf.get("seconds") or 0
+    if total is None or (tries <= 1 and total - secs < 60):
+        return None
+    return f"total {_dur_text(total)}" + (f", {tries} attempts" if tries > 1 else "")
+
 class OtaManager:
     """Настройки + прошивка одного датчика."""
 
@@ -1832,6 +1844,9 @@ class OtaManager:
             parts.append(f"{sec:.0f} s" if sec < 120 else f"{sec / 60:.1f} min")
         if lf.get("speed_kbs"):
             parts.append(f"{lf['speed_kbs']:.0f} kB/s")
+        total = flash_total_text(lf)
+        if total:
+            parts.append(total)
         chk = dt_util.parse_datetime(lf.get("same_build_checked_at") or "")
         if chk:
             parts.append(f"same build {dt_util.as_local(chk).strftime('%H:%M')} — not reflashed")
@@ -2796,8 +2811,11 @@ class OtaManager:
         self.last_channel = channel
         now = dt_util.now()
         secs = round(time.monotonic() - self._flash_t0, 1) if self._flash_t0 is not None else None
+        # v1.35.4: the whole install too — from the flash job start (wakes waited, failed attempts)
+        total = round((now - self.started).total_seconds(), 1) if self.started else None
         self.last_flash = {"at": now.isoformat(), "channel": channel, "seconds": secs,
-                           "speed_kbs": self.speed_kbs, "bytes": size, "result": "flashed"}
+                           "speed_kbs": self.speed_kbs, "bytes": size, "result": "flashed",
+                           "total_seconds": total, "attempts": self.attempts}
         # v1.15.5: ошибки промежуточных попыток (не успели подключиться) — не итог прошивки
         self._set(ST_SUCCESS, progress=100, finished=now, error=None)
         self._save()

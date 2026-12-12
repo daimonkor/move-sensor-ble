@@ -228,3 +228,18 @@ PCT = _exec(_nodes(UPD, {"BUILD_SHARE", "overall_percentage"}),
 ])
 def test_overall_percentage(status, progress, want):
     assert PCT["overall_percentage"](status, progress) == want
+
+
+# ---------------- Last flash: total install time and attempts (1.35.4) ----------------
+TOT = _exec(_nodes(OTA, {"_dur_text", "flash_total_text"}), {})
+
+
+@pytest.mark.parametrize(("lf", "want"), [
+    ({"seconds": 265.6, "total_seconds": 720, "attempts": 2}, "total 12.0 min, 2 attempts"),
+    ({"seconds": 265.6, "total_seconds": 600, "attempts": 1}, "total 10.0 min"),
+    ({"seconds": 265.6, "total_seconds": 290, "attempts": 1}, None),       # just the flash itself
+    ({"seconds": 11, "total_seconds": 80, "attempts": 3}, "total 80 s, 3 attempts"),
+    ({"seconds": 265.6}, None),                                             # flashed before 1.35.4
+])
+def test_flash_total_text(lf, want):
+    assert TOT["flash_total_text"](lf) == want
