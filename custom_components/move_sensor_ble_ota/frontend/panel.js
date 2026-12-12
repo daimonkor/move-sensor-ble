@@ -1392,7 +1392,7 @@ const STYLE = `
          pointer-events: none; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; }
   .obt > div { overflow: hidden; text-overflow: ellipsis; }
   .obt > div + div::before { content: "· "; }
-  .obt > div:first-child { color: var(--primary-text-color); font-weight: 500; }
+  .obt > div { color: var(--primary-text-color); font-weight: 500; }   /* both parts alike (v1.34.6) */
   .obt [hidden], .obt[hidden] { display: none; }
   .obt.narrow { inset-inline: 4px 4px; justify-content: center; gap: 4px; font-size: 11px; line-height: 14px; }
   .obt ha-icon { --mdc-icon-size: 16px; }
