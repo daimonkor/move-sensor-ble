@@ -11,7 +11,7 @@
 // a missing translation falls back to English. Entity names stay as they are (English).
 const I18N = {
   ru: {
-    "Elapsed": "Прошло", "Elapsed {t}": "Прошло {t}", "Left {t}": "Осталось {t}", "{d} d": "{d} д",
+    "Elapsed": "Прошло", "Left": "Осталось", "Volts": "Вольтаж", "Elapsed {t}": "Прошло {t}", "Left {t}": "Осталось {t}", "{d} d": "{d} д",
     "Time on battery since the last charge and the forecast until empty": "Время от батареи с последней зарядки и прогноз до разряда",
     "On battery {t}": "От батареи {t}", "On the charger {t}": "На зарядке {t}",
     "{d} d {h} h": "{d} д {h} ч", "{h} h {m} min": "{h} ч {m} мин", "{m} min": "{m} мин",
@@ -94,7 +94,7 @@ const I18N = {
     "All settings": "Все настройки",
   },
   uk: {
-    "Elapsed": "Минуло", "Elapsed {t}": "Минуло {t}", "Left {t}": "Залишилось {t}", "{d} d": "{d} д",
+    "Elapsed": "Минуло", "Left": "Лишилось", "Volts": "Напруга", "Elapsed {t}": "Минуло {t}", "Left {t}": "Залишилось {t}", "{d} d": "{d} д",
     "Time on battery since the last charge and the forecast until empty": "Час від батареї з останнього заряджання і прогноз до розряду",
     "On battery {t}": "Від батареї {t}", "On the charger {t}": "На зарядці {t}",
     "{d} d {h} h": "{d} д {h} год", "{h} h {m} min": "{h} год {m} хв", "{m} min": "{m} хв",
@@ -1261,7 +1261,12 @@ class MoveSensorBlePanel extends HTMLElement {
       body.appendChild(this._obSheet);
     }
     body.appendChild(this._card({ type: "history-graph", hours_to_show: 24, entities: [{ entity: id, name: tr(sh.title) }] }));
-    const ents = sh.info.filter((k) => this._id(k)).map((k) => ({ entity: this._id(k), name: SHORT[k] ? tr(SHORT[k]) : this._name(this._id(k)) }));
+    // v1.34.4: one word per column — four columns fit a phone without «Осталось …»
+    const SHEET_SHORT = { battery_days_left: "Left", voltage: "Volts" };
+    const ents = sh.info.filter((k) => this._id(k)).map((k) => {
+      const n = SHEET_SHORT[k] || SHORT[k];
+      return { entity: this._id(k), name: n ? tr(n) : this._name(this._id(k)) };
+    });
     // off the charger: «Elapsed» goes first in the same row as «Days left» (total time, not «… ago»)
     if (obOn && !this._charging()) ents.unshift({ entity: this._id("on_battery_since"), name: tr("Elapsed"), time_format: "total" });
     if (ents.length) body.appendChild(this._card({ type: "glance", show_name: true, show_state: true, entities: ents }));
