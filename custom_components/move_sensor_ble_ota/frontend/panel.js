@@ -1456,9 +1456,11 @@ const STYLE = `
   .secgrid > p.note { padding-inline-start: calc(24px + var(--ha-space-2, 8px)); }
   .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center;
            padding: var(--ha-space-6, 24px); box-sizing: border-box; animation: fade var(--ha-animation-base-duration, 350ms) ease-out; }
-  .sheet { width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: auto; background: var(--card-background-color);
+  /* v1.35.6: only the body scrolls (thin bar under the header), so the bar never runs over the rounded corners */
+  .sheet { width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: hidden; display: flex; flex-direction: column; background: var(--card-background-color);
            border-radius: var(--ha-dialog-border-radius, 28px); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
            animation: up var(--ha-animation-base-duration, 350ms) ease-out; }
+  .grip, .sheethead { flex: none; }
   .grip { display: none; width: 36px; height: 4px; border-radius: 2px; background: var(--divider-color); margin: 10px auto 0; }
   .sheethead { display: flex; align-items: center; gap: var(--ha-space-1, 4px); padding: var(--ha-space-3, 12px) var(--ha-space-3, 12px) 0; position: sticky; top: 0;
                background: var(--card-background-color); z-index: 1; }
@@ -1466,7 +1468,11 @@ const STYLE = `
   .iconbtn { width: 48px; height: 48px; border-radius: 24px; border: 0; background: none; color: var(--primary-text-color); cursor: pointer;
              display: flex; align-items: center; justify-content: center; flex: none; }
   .iconbtn:hover { background: var(--secondary-background-color); }
-  .sheetbody { padding: var(--ha-space-2, 8px) var(--ha-space-4, 16px) var(--ha-space-6, 24px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px); }
+  .sheetbody { padding: var(--ha-space-2, 8px) var(--ha-space-4, 16px) var(--ha-space-6, 24px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px);
+               flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+               scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)) transparent; }
+  .sheetbody::-webkit-scrollbar { width: 6px; }
+  .sheetbody::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)); }
   @keyframes up { from { transform: translateY(48px); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
   @media (max-width: 600px) {
