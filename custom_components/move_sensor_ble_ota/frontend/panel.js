@@ -669,6 +669,8 @@ class MoveSensorBlePanel extends HTMLElement {
           title: tr("Time on battery since the last charge and the forecast until empty") },
           [this._el("div"), this._el("div")]);
         wrap.appendChild(this._obPill);
+        this._obTile = tile;
+        this._reserveObLine(0);
       }
       if (key === "motion" && this._narrow) {
         this._since = this._el("div", { class: "since", "aria-hidden": "true" },
@@ -883,7 +885,28 @@ class MoveSensorBlePanel extends HTMLElement {
     if (span.textContent !== txt) span.textContent = txt;
   }
 
+  // v1.34.5: the line gets its own room — the Battery graph is lower (22 px) and starts 20 px further down,
+  // so the card keeps its height and the text never lies on the curve. The tile renders async: retry a bit.
+  _reserveObLine(tries) {
+    const tile = this._obTile;
+    if (!tile || !tile.isConnected) return;
+    const feat = (function find(n) {
+      for (const k of [...(n.shadowRoot ? n.shadowRoot.children : []), ...n.children]) {
+        if (k.tagName === "HUI-CARD-FEATURES") return k;
+        const f = find(k);
+        if (f) return f;
+      }
+      return null;
+    })(tile);
+    if (!feat) { if (tries < 30) setTimeout(() => this._reserveObLine(tries + 1), 100); return; }
+    if (feat.style.getPropertyValue("--feature-height") !== "22px") {
+      feat.style.setProperty("--feature-height", "22px");
+      feat.style.marginTop = "20px";
+    }
+  }
+
   _fillOnBattery() {
+    this._reserveObLine(30);
     if (this._obPill && this._obPill.isConnected) {
       const lines = this._obLines(this._narrow), rows = this._obPill.children;
       this._obPill.hidden = !lines.length;
@@ -1365,7 +1388,7 @@ const STYLE = `
   .chg ha-icon { --mdc-icon-size: 16px; }
   /* v1.34.3: one quiet line under the card name, over the empty top of the graph — never over the name */
   /* v1.34.3: one quiet line between the card name and its graph — never over the name */
-  .obt { position: absolute; bottom: 26px; inset-inline: 16px 16px; display: flex; gap: 6px; font-size: 12px; line-height: 16px;
+  .obt { position: absolute; bottom: 24px; inset-inline: 16px 16px; display: flex; gap: 6px; font-size: 12px; line-height: 16px;
          pointer-events: none; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; }
   .obt > div { overflow: hidden; text-overflow: ellipsis; }
   .obt > div + div::before { content: "· "; }
