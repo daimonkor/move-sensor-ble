@@ -131,6 +131,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.http.register_view(UploadView(hass))
         hass.http.register_view(StatusView(hass))
         hass.http.register_view(BuildView(hass))
+        hass.http.register_view(ReleaseNotesView(hass))
     await _register_docs(hass)
 
     # настройки из хранилища; если ещё не читали — воркер ждёт окно и читает их с датчика
@@ -479,6 +480,28 @@ class BuildView(HomeAssistantView):
         except (HomeAssistantError, ValueError) as err:
             return self.json_message(str(err), status_code=409)
         return self.json({"status": "building", "configuration": cfg, "start": start})
+
+
+class ReleaseNotesView(HomeAssistantView):
+    """GET /api/move_sensor_ble_ota/release_notes?tag=v1.34.8 — notes for the panel's «What's new» (v1.34.8)."""
+
+    url = "/api/move_sensor_ble_ota/release_notes"
+    name = "api:move_sensor_ble_ota:release_notes"
+    requires_auth = True
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def get(self, request: web.Request) -> web.Response:
+        from . import selfupdate  # noqa: PLC0415
+
+        tag = request.query.get("tag", "")
+        if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+            return self.json_message("bad tag", 400)
+        body = await selfupdate.async_release_notes(self.hass, tag)
+        if body is None:
+            return self.json_message("not available", 503)
+        return self.json({"tag": tag, "body": body})
 
 
 class StatusView(HomeAssistantView):

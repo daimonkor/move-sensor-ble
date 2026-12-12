@@ -121,7 +121,55 @@ async def _latest_release(hass: HomeAssistant) -> str | None:
         js = await r.json(content_type=None)
     if js.get("draft") or js.get("prerelease"):
         return None
+    if js.get("tag_name") and js.get("body") is not None:
+        await _notes_put(hass, js["tag_name"], js["body"])   # v1.34.8: the hourly check also fills the notes cache
     return js.get("tag_name")
+
+
+# ---------- v1.34.8: release notes for the panel's «What's new», fetched by Home Assistant ----------
+# The browser used to ask api.github.com itself: 60 requests an hour per address without a token, and every
+# opening of «About» spent one — after a busy hour the card said «could not be loaded». Now the notes come
+# from here: kept on disk per tag (they do not change), filled by the hourly check, asked once otherwise.
+_NOTES = f"{DOMAIN}_release_notes"
+
+
+async def _notes_store(hass: HomeAssistant) -> dict:
+    st = hass.data.get(_NOTES)
+    if st is None:
+        store = Store(hass, 1, f"{DOMAIN}.release_notes")
+        st = {"store": store, "notes": (await store.async_load() or {}).get("notes", {})}
+        hass.data[_NOTES] = st
+    return st
+
+
+async def _notes_put(hass: HomeAssistant, tag: str, body: str) -> None:
+    st = await _notes_store(hass)
+    if st["notes"].get(tag) != body:
+        st["notes"][tag] = body
+        st["notes"] = dict(list(st["notes"].items())[-20:])   # the last 20 versions are plenty
+        st["store"].async_delay_save(lambda: {"notes": st["notes"]}, 5)
+
+
+async def async_release_notes(hass: HomeAssistant, tag: str) -> str | None:
+    """Notes of release `tag` (e.g. v1.34.8): from the cache, else one GitHub request. None — not available."""
+    st = await _notes_store(hass)
+    if tag in st["notes"]:
+        return st["notes"][tag]
+    try:
+        session = async_get_clientsession(hass)
+        async with session.get(f"https://api.github.com/repos/{REPO}/releases/tags/{tag}",
+                               headers={"Accept": "application/vnd.github+json"},
+                               timeout=aiohttp.ClientTimeout(total=20)) as r:
+            if r.status != 200:
+                _LOGGER.debug("GitHub release %s: HTTP %s", tag, r.status)
+                return None
+            js = await r.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+        _LOGGER.debug("GitHub release %s: %s", tag, err)
+        return None
+    body = js.get("body") or ""
+    await _notes_put(hass, tag, body)
+    return body
 
 
 async def async_check(hass: HomeAssistant, installed: str) -> None:
