@@ -1,12 +1,17 @@
 """Сборка прошивки в аддоне ESPHome Builder изнутри Home Assistant (2026-11-14).
 
 Путь как у самого HA Core (components/hassio/ingress.py):
-  Supervisor API (SUPERVISOR_TOKEN) -> аддон ESPHome, его ingress-токен, ingress-сессия
+  клиент Supervisor из HA (get_supervisor_client) -> аддон ESPHome, его ingress-токен, ingress-сессия
   -> WebSocket http://supervisor/ingress/<token>/ws с кукой ingress_session и заголовками
      X-Hass-Source: core.ingress / X-Ingress-Path
   -> firmware/compile, firmware/get_job, firmware/download_token
   -> GET .../api/firmware/download?token=... -> firmware.ota.bin (образ ESP32, 0xE9).
 Внешний токен и браузер не нужны. Работает только в HA под Supervisor (HAOS / Supervised).
+
+1.33.1: запросы к Supervisor API идут через клиент HA (по Unix-сокету, где он есть), а не
+напрямую с SUPERVISOR_TOKEN по TCP — так устарело с Supervisor 2026.12 и сломается в HA 2027.6
+(Ремонт: «Deprecated use of the Supervisor API token»). Ingress-WebSocket авторизуется кукой
+сессии, токен там не нужен.
 """
 
 from __future__ import annotations
@@ -33,38 +38,58 @@ class BuildError(Exception):
     """Сборка не удалась (текст — для статуса и лога)."""
 
 
-def _supervisor() -> tuple[str, str]:
-    token = os.environ.get("SUPERVISOR_TOKEN")
-    if not token:
-        raise BuildError("нет SUPERVISOR_TOKEN: HA работает без Supervisor, сборка через аддон недоступна")
-    return os.environ.get("SUPERVISOR", "supervisor"), token
+SV_TIMEOUT_S = 30
 
 
-async def _sv(session: aiohttp.ClientSession, method: str, path: str, body: dict | None = None) -> dict:
-    host, token = _supervisor()
-    async with session.request(
-        method, f"http://{host}{path}", headers={"Authorization": f"Bearer {token}"},
-        json=body, timeout=aiohttp.ClientTimeout(total=30),
-    ) as r:
-        try:
-            js = await r.json(content_type=None)
-        except ValueError:
-            js = {}
-        if r.status != 200 or js.get("result") != "ok":
-            raise BuildError(f"Supervisor {path}: {js.get('message') or r.status}")
-        return js.get("data") or {}
+def _client(hass: HomeAssistant):
+    """Клиент Supervisor из самого HA (1.33.1). Без Supervisor — BuildError."""
+    if "hassio" not in hass.config.components:
+        raise BuildError("HA работает без Supervisor, сборка через аддон недоступна")
+    from homeassistant.components.hassio import get_supervisor_client  # noqa: PLC0415
+
+    return get_supervisor_client(hass)
+
+
+def _host() -> str:
+    """Адрес Supervisor для ingress (WebSocket и скачивание идут с кукой сессии, без токена)."""
+    return os.environ.get("SUPERVISOR", "supervisor")
+
+
+async def _sv(what: str, coro):
+    """Вызов клиента Supervisor: таймаут и понятная ошибка вместо исключений aiohasupervisor."""
+    try:
+        async with asyncio.timeout(SV_TIMEOUT_S):
+            return await coro
+    except BuildError:
+        raise
+    except TimeoutError as err:
+        raise BuildError(f"Supervisor {what}: таймаут") from err
+    except Exception as err:  # noqa: BLE001 — SupervisorError и прочее: в текст статуса
+        raise BuildError(f"Supervisor {what}: {err or type(err).__name__}") from err
+
+
+def _esphome_slug(addons) -> str | None:
+    for a in addons:
+        slug = getattr(a, "slug", "") or ""
+        if slug.endswith("_esphome") or slug == "esphome":
+            return slug
+    return None
+
+
+def _state(info) -> str:
+    st = getattr(info, "state", None)
+    return getattr(st, "value", st) or ""
 
 
 async def addon_versions(hass: HomeAssistant) -> dict:
     """v1.27: версия аддона ESPHome Builder (= версия ESPHome, которой он собирает) и доступное обновление."""
-    session = async_get_clientsession(hass)
-    addons = (await _sv(session, "get", "/addons")).get("addons", [])
-    addon = next((a for a in addons if a.get("slug", "").endswith("_esphome") or a.get("slug") == "esphome"), None)
-    if addon is None:
+    client = _client(hass)
+    slug = _esphome_slug(await _sv("/addons", client.addons.list()))
+    if slug is None:
         return {}
-    info = await _sv(session, "get", f"/addons/{addon['slug']}/info")
-    return {"version": info.get("version"), "version_latest": info.get("version_latest"),
-            "update_available": bool(info.get("update_available")), "slug": addon["slug"]}
+    info = await _sv(f"/addons/{slug}/info", client.addons.addon_info(slug))
+    return {"version": info.version, "version_latest": info.version_latest,
+            "update_available": bool(info.update_available), "slug": slug}
 
 
 class _Builder:
@@ -77,14 +102,14 @@ class _Builder:
         self._id = 0
 
     async def connect(self) -> None:
-        addons = (await _sv(self.session, "get", "/addons")).get("addons", [])
-        addon = next((a for a in addons if a.get("slug", "").endswith("_esphome") or a.get("slug") == "esphome"), None)
-        if addon is None:
+        client = _client(self.hass)
+        slug = _esphome_slug(await _sv("/addons", client.addons.list()))
+        if slug is None:
             raise BuildError("аддон ESPHome Builder не установлен")
-        info = await _sv(self.session, "get", f"/addons/{addon['slug']}/info")
-        if info.get("state") != "started":
-            raise BuildError(f"аддон ESPHome не запущен ({info.get('state')})")
-        entry = (info.get("ingress_entry") or "").rstrip("/")
+        info = await _sv(f"/addons/{slug}/info", client.addons.addon_info(slug))
+        if _state(info) != "started":
+            raise BuildError(f"аддон ESPHome не запущен ({_state(info)})")
+        entry = (info.ingress_entry or "").rstrip("/")
         if not entry:
             raise BuildError("у аддона ESPHome нет ingress")
         token = entry.rsplit("/", 1)[-1]
@@ -94,11 +119,12 @@ class _Builder:
             (u for u in users if u.is_admin and u.is_active and not u.system_generated), None)
         if user is None:
             raise BuildError("нет активного администратора HA для ingress-сессии")
-        sess = (await _sv(self.session, "post", "/ingress/session", {"user_id": user.id})).get("session")
+        from aiohasupervisor.models import CreateSessionOptions  # noqa: PLC0415
+
+        sess = await _sv("/ingress/session", client.ingress.create_session(CreateSessionOptions(user_id=user.id)))
         if not sess:
             raise BuildError("Supervisor не выдал ingress-сессию")
-        host, _ = _supervisor()
-        self.base = f"http://{host}/ingress/{token}/"
+        self.base = f"http://{_host()}/ingress/{token}/"
         self.headers = {
             "Cookie": f"ingress_session={sess}",
             "X-Hass-Source": "core.ingress",

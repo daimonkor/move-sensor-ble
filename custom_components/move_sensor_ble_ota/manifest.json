@@ -19,6 +19,7 @@
   "version": "1.34.0",
   "after_dependencies": [
     "bthome",
-    "esphome"
+    "esphome",
+    "hassio"
   ]
 }
