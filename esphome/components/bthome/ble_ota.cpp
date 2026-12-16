@@ -17,7 +17,14 @@
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <nvs.h>
+#include <esp_idf_version.h>
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+// ESP-IDF 6 (ESPHome 2026.12+): mbedtls 4 removed mbedtls_md_hmac, HMAC goes through PSA
+#include <psa/crypto.h>
+#define MS_HMAC_PSA 1
+#else
 #include "mbedtls/md.h"
+#endif
 #include <cmath>
 #include <cstring>
 
@@ -552,9 +559,27 @@ void BleOta::handle_command_() {
       r[1] = ST_NOT_AUTH;
       if (len >= 17 && this->nonce_valid_ && !this->key_.empty()) {
         uint8_t mac[32];
+#ifdef MS_HMAC_PSA
+        bool hmac_ok = false;
+        if (psa_crypto_init() == PSA_SUCCESS) {
+          psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+          psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+          psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+          psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+          mbedtls_svc_key_id_t kid = MBEDTLS_SVC_KEY_ID_INIT;
+          if (psa_import_key(&attr, (const uint8_t *) this->key_.data(), this->key_.size(), &kid) == PSA_SUCCESS) {
+            size_t mac_len = 0;
+            hmac_ok = psa_mac_compute(kid, PSA_ALG_HMAC(PSA_ALG_SHA_256), this->nonce_, sizeof(this->nonce_), mac,
+                                      sizeof(mac), &mac_len) == PSA_SUCCESS && mac_len == sizeof(mac);
+            psa_destroy_key(kid);
+          }
+        }
+        if (hmac_ok) {
+#else
         const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
         if (mbedtls_md_hmac(md, (const unsigned char *) this->key_.data(), this->key_.size(), this->nonce_,
                             sizeof(this->nonce_), mac) == 0) {
+#endif
           uint8_t diff = 0;
           for (int i = 0; i < 16; i++)
             diff |= mac[i] ^ c[1 + i];

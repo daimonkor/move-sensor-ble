@@ -3,6 +3,12 @@
 // Обнуляется только при холодном старте (подача питания / reset / прошивка).
 #include <esp_attr.h>
 #include <esp_sleep.h>
+#include <esp_idf_version.h>
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+// ESP-IDF 6 (ESPHome 2026.12+) переименовал пробуждение по GPIO из deep sleep (как в deep_sleep ESPHome)
+#define esp_deep_sleep_enable_gpio_wakeup(mask, mode) \
+  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown((mask), static_cast<esp_sleep_gpio_wake_up_mode_t>(mode))
+#endif
 #include <esp_mac.h>      // esp_read_mac() — Device ID / SSID точки доступа
 #include <esp_system.h>   // esp_reset_reason() — причина сброса (brownout и т.п.)
 #include <esp_app_desc.h> // esp_app_get_description() — SHA образа в Build Version

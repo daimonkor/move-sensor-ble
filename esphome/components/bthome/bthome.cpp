@@ -28,7 +28,14 @@
     #include <esp_bt_main.h>
     #include <esp_gap_ble_api.h>
     #include "esphome/core/hal.h"
-    #include "mbedtls/ccm.h"
+    #include <esp_idf_version.h>
+    #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+      // ESP-IDF 6: mbedtls 4 has no public CCM API, AES-CCM goes through PSA
+      #include <psa/crypto.h>
+      #define BTHOME_CCM_PSA 1
+    #else
+      #include "mbedtls/ccm.h"
+    #endif
   #endif
 #endif
 
@@ -1109,6 +1116,34 @@ bool BTHome::encrypt_payload_(const uint8_t *plaintext, size_t plaintext_len, ui
   }
   #endif  // BTHOME_HAS_TINYCRYPT
   #else
+  #ifdef BTHOME_CCM_PSA
+  // Bluedroid on ESP-IDF 6: PSA AEAD, output = ciphertext followed by the 4-byte tag
+  {
+    if (psa_crypto_init() != PSA_SUCCESS) {
+      ESP_LOGE(TAG, "psa_crypto_init failed");
+      return false;
+    }
+    const psa_algorithm_t alg = PSA_ALG_AEAD_WITH_SHORTENED_TAG(PSA_ALG_CCM, 4);
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
+    psa_set_key_bits(&attr, 128);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT);
+    psa_set_key_algorithm(&attr, alg);
+    mbedtls_svc_key_id_t kid = MBEDTLS_SVC_KEY_ID_INIT;
+    if (psa_import_key(&attr, this->encryption_key_.data(), 16, &kid) != PSA_SUCCESS) {
+      ESP_LOGE(TAG, "psa_import_key failed");
+      return false;
+    }
+    size_t out_len = 0;
+    psa_status_t st = psa_aead_encrypt(kid, alg, nonce, sizeof(nonce), nullptr, 0, plaintext, plaintext_len,
+                                       ciphertext, plaintext_len + 4, &out_len);
+    psa_destroy_key(kid);
+    if (st != PSA_SUCCESS || out_len != plaintext_len + 4) {
+      ESP_LOGE(TAG, "psa_aead_encrypt failed: %d", (int) st);
+      return false;
+    }
+  }
+  #else
   // Bluedroid: Use mbedtls for encryption
   mbedtls_ccm_context ctx;
   mbedtls_ccm_init(&ctx);
@@ -1128,6 +1163,7 @@ bool BTHome::encrypt_payload_(const uint8_t *plaintext, size_t plaintext_len, ui
     ESP_LOGE(TAG, "mbedtls_ccm_encrypt_and_tag failed: %d", ret);
     return false;
   }
+  #endif  // BTHOME_CCM_PSA
   #endif
 #endif
 
