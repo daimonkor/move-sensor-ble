@@ -398,7 +398,7 @@ bthome:
   ble_ota:
     id: bth_ota
     key: !secret move_sensor_ble_ota_key
-    min_battery: 30          # ниже — OTA отклоняется (флеш + радио на подсевшем LiPo)
+    min_battery: 15          # ниже — OTA отклоняется (флеш + радио на подсевшем LiPo)
     # Настройки, которые HA (move_sensor_ble_ota) меняет через то же окно, без сервисного режима.
     # Применяются как из сервисного режима: проверка min/max, сохранение во флеш, on_value.
     settings:
