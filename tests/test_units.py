@@ -227,3 +227,23 @@ def test_on_battery_old_firmware_counts_a_rise_as_charge():
     assert m.on_battery_since().timestamp() == 1_020_000 and m.on_battery_info()["start_percent"] == 95
     packet(97, at=1_030_000)                                    # noise of a few % does not reset
     assert m.on_battery_since().timestamp() == 1_020_000
+
+
+BUILDER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "builder.py")
+
+
+def test_build_error_detail_names_the_compiler_error():
+    """1.35.8: a failed build shows the compiler's own error, not an empty tail (Device Builder 1.30+
+    sends the log of a finished job only through firmware/follow_job; colours come as text \\033[)."""
+    ns = _load(BUILDER, {"_ANSI", "_ERR", "_NOISE", "_plain", "error_lines", "build_error_detail"})
+    log = [
+        "\\033[31mFAILED: \\033[0mesp-idf/src/CMakeFiles/__idf_src.dir/esphome/components/ap_portal/ap_portal.cpp.obj \n",
+        "\\033[01m\\033[K../src/esphome/components/ap_portal/ap_portal.cpp:84:78:\\033[m\\033[K \\033[01;31m\\033[Kerror: "
+        "\\033[m\\033[K'\\033[01m\\033[Khandlers_\\033[m\\033[K' is not a member of 'WebServerBase'\n",
+        "ninja: build stopped: subcommand failed.\n",
+        "\x1b[31mERROR ninja all size failed with exit code 1\x1b[0m\n",
+    ]
+    assert ns["build_error_detail"](log) == "ap_portal/ap_portal.cpp:84:78: error: 'handlers_' is not a member of 'WebServerBase'"
+    assert ns["build_error_detail"]([]) == ""
+    assert ns["build_error_detail"](["INFO Reading\n", "Failed config\n", "  Invalid ssid.\n"]) == "Invalid ssid."
+    assert ns["error_lines"](log, 2)[-1].startswith("ERROR ninja")

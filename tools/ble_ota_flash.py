@@ -217,6 +217,22 @@ class ESPHome:
                 return r["result"]
         die(f"ESPHome {command}: таймаут")
 
+    def job_output(self, jid: str, timeout: float = 30) -> list[str]:
+        """Лог завершённой задачи: Device Builder 1.30+ не отдаёт его в get_job, только потоком follow_job."""
+        self._id += 1
+        mid = str(self._id)
+        self.ws.send({"command": "firmware/follow_job", "message_id": mid, "args": {"job_id": jid}})
+        lines, end = [], time.time() + timeout
+        while time.time() < end:
+            r = self.ws.recv(timeout)
+            if str(r.get("message_id")) != mid:
+                continue
+            if r.get("event") == "output" and isinstance(r.get("data"), str):
+                lines.append(r["data"])
+            elif r.get("event") == "result" or "result" in r or "error" in r:
+                break
+        return lines
+
     def compile(self, configuration: str, timeout: float = 1800) -> None:
         job = self.cmd("firmware/compile", {"configuration": configuration})
         jid = job["job_id"]
@@ -226,7 +242,10 @@ class ESPHome:
             j = self.cmd("firmware/get_job", {"job_id": jid})
             st = j.get("status")
             if st not in ("running", "queued", "pending"):
-                out = "".join(j.get("output") or [])
+                raw = j.get("output") or []
+                if not raw and (st != "completed" or j.get("exit_code") not in (0, None)):
+                    raw = self.job_output(jid)
+                out = "".join(raw)
                 out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|\\033\[K", "", out).splitlines()
                 for line in out:
                     if re.search(r"^(RAM|Flash):", line.strip()):

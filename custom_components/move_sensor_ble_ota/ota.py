@@ -1428,6 +1428,8 @@ class OtaManager:
             data = await build_firmware(self.hass, cfg, on_progress)
         except BuildError as err:
             self.last_build["error"] = str(err)
+            if getattr(err, "log", None):
+                self.last_build["error_log"] = err.log   # строки ошибки из лога ESPHome (атрибут last_build)
             self._set(ST_ERROR, error=f"сборка: {err}", finished=dt_util.now())
             raise OtaError(f"сборка: {err}") from err
         # v1.15: ключ OTA сборки = ключ интеграции? Ключ лежит в образе открытым текстом. Не совпал —

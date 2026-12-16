@@ -35,7 +35,11 @@ POLL_S = 4
 
 
 class BuildError(Exception):
-    """Сборка не удалась (текст — для статуса и лога)."""
+    """Сборка не удалась (текст — для статуса и лога; log — строки ошибки из лога сборки)."""
+
+    def __init__(self, msg: str, log: list[str] | None = None) -> None:
+        super().__init__(msg)
+        self.log = log or []
 
 
 SV_TIMEOUT_S = 30
@@ -90,6 +94,45 @@ async def addon_versions(hass: HomeAssistant) -> dict:
     info = await _sv(f"/addons/{slug}/info", client.addons.addon_info(slug))
     return {"version": info.version, "version_latest": info.version_latest,
             "update_available": bool(info.update_available), "slug": slug}
+
+
+# цвет и «стереть строку»: настоящий ESC и записанный текстом \033[ (так приходит вывод компилятора)
+_ANSI = re.compile(r"(?:\x1b|\\033)\[[0-9;?]*[A-Za-z]")
+_ERR = re.compile(r"error|FAILED|Failed|failed|Invalid|invalid|not found|No such", re.I)
+_NOISE = re.compile(r"^(=+|\*+|-+)$|^\[[0-9:]+\]$")
+
+
+def _plain(raw) -> list[str]:
+    text = raw if isinstance(raw, str) else "".join(x if x.endswith(("\n", "\r")) else x + "\n"
+                                                     for x in (raw or []) if isinstance(x, str))
+    out = []
+    for line in _ANSI.sub("", text).splitlines():
+        line = line.strip()
+        if line and not _NOISE.match(line):
+            out.append(line)
+    return out
+
+
+def error_lines(raw, n: int = 8) -> list[str]:
+    """Последние n строк с ошибкой из лога сборки, иначе просто хвост лога."""
+    out = _plain(raw)
+    return [l for l in out if _ERR.search(l)][-n:] or out[-n:]
+
+
+def build_error_detail(raw, error=None, limit: int = 220) -> str:
+    """Короткий текст причины для статуса: первая содержательная строка ошибки (обычно сама причина,
+    следующие — «*** [..] Error 1» и «Failed config»), плюс error задачи из ESPHome."""
+    out = _plain(raw)
+    errs = [l for l in out if _ERR.search(l)]
+    generic = re.compile(r"^\*\*\* \[|^Error: Process|^Failed config$|^={3,}|\[FAILED\]|^Error 1$", re.I)
+    real = [l for l in errs if not generic.search(l)]
+    # «файл:строка: error: …» компилятора — сама причина; «FAILED: <объектник>» ниже по важности
+    pick = (next((l for l in real if re.search(r"\berror:", l)), None) or next(iter(real), None)
+            or (errs[-1] if errs else (out[-1] if out else "")))
+    pick = re.sub(r"(?:\.\./)*src/esphome/components/", "", pick)   # ../src/esphome/components/x/x.cpp -> x/x.cpp
+    parts = [p for p in (str(error).strip() if error else "", pick) if p]
+    text = " — ".join(dict.fromkeys(parts))
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 class _Builder:
@@ -156,6 +199,31 @@ class _Builder:
                     raise BuildError(f"ESPHome {command}: {data['error']}")
                 return data["result"]
 
+    async def job_output(self, jid: str, timeout: float = 30) -> list[str]:
+        """Лог завершённой задачи. ESPHome Device Builder 1.30+ не отдаёт output в firmware/get_job
+        для завершённых задач (лежит в файле), его читают потоком firmware/follow_job:
+        кадры {"event": "output", "data": строка}, потом {"event": "result"} и итоговый result."""
+        assert self.ws is not None
+        self._id += 1
+        mid = str(self._id)
+        await self.ws.send_json({"command": "firmware/follow_job", "message_id": mid, "args": {"job_id": jid}})
+        lines: list[str] = []
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            msg = await self.ws.receive(timeout=left)
+            if msg.type != aiohttp.WSMsgType.TEXT:
+                if msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.ERROR):
+                    break
+                continue
+            data = msg.json()
+            if str(data.get("message_id")) != mid:
+                continue
+            if data.get("event") == "output" and isinstance(data.get("data"), str):
+                lines.append(data["data"])
+            elif data.get("event") == "result" or "result" in data or "error" in data:
+                break
+        return lines
+
     async def close(self) -> None:
         if self.ws is not None and not self.ws.closed:
             await self.ws.close()
@@ -181,11 +249,19 @@ async def build_firmware(
                 on_progress(j["progress"])
             if st not in ("running", "queued", "pending"):
                 if st != "completed" or j.get("exit_code") not in (0, None):
-                    out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", "".join(j.get("output") or [])).splitlines()
-                    tail = [l for l in out if re.search(r"error|Error|FAILED", l)][-8:] or out[-8:]
-                    _LOGGER.error("ESPHome: сборка %s не удалась:\n%s", configuration, "\n".join(tail))
-                    raise BuildError(f"сборка не удалась ({st}, код {j.get('exit_code')}): "
-                                     + (tail[-1].strip() if tail else ""))
+                    raw = j.get("output") or []
+                    if not raw:
+                        try:
+                            raw = await b.job_output(jid)
+                        except (BuildError, aiohttp.ClientError, TimeoutError) as err:
+                            _LOGGER.warning("ESPHome: не удалось прочитать лог сборки: %s", err)
+                    detail = build_error_detail(raw, j.get("error"))
+                    lines = error_lines(raw, 40)
+                    _LOGGER.error("ESPHome: сборка %s не удалась (%s, код %s):\n%s", configuration, st,
+                                  j.get("exit_code"), "\n".join(lines) or "(лог пуст)")
+                    how = f"код {j.get('exit_code')}" if st == "failed" else f"{st}, код {j.get('exit_code')}"
+                    raise BuildError(f"не удалась ({how})" + (f": {detail}" if detail else ""),
+                                     lines[-12:])
                 break
             await asyncio.sleep(POLL_S)
         tok = (await b.cmd("firmware/download_token", {"configuration": configuration, "file": "firmware.ota.bin"}))["token"]
