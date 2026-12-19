@@ -122,6 +122,7 @@ static RTC_DATA_ATTR bool bat_low = false;
 static RTC_DATA_ATTR bool bat_crit = false;
 // 1.5.0: пороги (3.50 / 3.65 В покоя) — в base.yaml, li_battery: critical / resume
 static constexpr uint32_t BAT_LOW_CLIMATE_MULT = 4;
+static constexpr float BAT_LOW_CLIMATE_MAX_MIN = 15.0f;   // 1.10.2: растянутый интервал не длиннее 15 мин (если сам не длиннее)
 static constexpr uint32_t BAT_CRIT_CHECK_MS = 6UL * 3600 * 1000;
 
 
@@ -150,6 +151,8 @@ static inline uint32_t climate_interval_ms(float minutes) {
   if (std::isnan(minutes) || minutes < 1.0f) return 0;
   // 1.4.0: батарея разряжена — отчёт реже (не дольше 4 ч); 1.10.2: плавно от порога low (x1) до 0 % (x4)
   float m = minutes * bat_climate_mult();
+  const float cap = minutes > BAT_LOW_CLIMATE_MAX_MIN ? minutes : BAT_LOW_CLIMATE_MAX_MIN;
+  if (m > cap) m = cap;
   if (m > 240.0f) m = 240.0f;
   return (uint32_t) (m * 60000.0f);
 }
