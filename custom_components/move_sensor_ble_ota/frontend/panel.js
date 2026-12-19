@@ -23,7 +23,8 @@ const I18N = {
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
     "Temperature & humidity": "Температура и влажность",
-    "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Wi-Fi (service mode)": "Wi-Fi (сервисный режим)",
+    "Waiting for the sensor to wake up (motion wakes it)…": "Ждём, пока датчик проснётся (его будит движение)…", "LED is blinking: {n} s left": "Светодиод мигает: ещё {n} с", "Blink failed: {e}": "Не получилось: {e}",
+    "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Connection": "Связь", "Wi-Fi (service mode)": "Wi-Fi (сервисный режим)",
     "Calibration": "Калибровка", "Diagnostics": "Диагностика",
     "Days left": "Осталось дней", "Remaining": "Остаток", "Voltage": "Напряжение", "Charging": "Заряжается",
     "On the charger. Days left comes back once it is unplugged.": "На зарядке. Прогноз «Осталось дней» вернётся после снятия с зарядки.", "Last motion": "Последнее движение",
@@ -106,7 +107,8 @@ const I18N = {
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
     "Temperature & humidity": "Температура і вологість",
-    "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Wi-Fi (service mode)": "Wi-Fi (сервісний режим)",
+    "Waiting for the sensor to wake up (motion wakes it)…": "Чекаємо, поки датчик прокинеться (його будить рух)…", "LED is blinking: {n} s left": "Світлодіод блимає: ще {n} с", "Blink failed: {e}": "Не вдалося: {e}",
+    "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Connection": "Зв'язок", "Wi-Fi (service mode)": "Wi-Fi (сервісний режим)",
     "Calibration": "Калібрування", "Diagnostics": "Діагностика",
     "Days left": "Залишилось днів", "Remaining": "Залишок", "Voltage": "Напруга", "Charging": "Заряджається",
     "On the charger. Days left comes back once it is unplugged.": "На зарядці. Прогноз «Залишилось днів» повернеться після зняття з зарядки.", "Last motion": "Останній рух",
@@ -214,7 +216,7 @@ const GROUPS = [
 
 const SECTIONS = [
   { id: "firmware", title: "Firmware", icon: "mdi:chip" },
-  { id: "bluetooth", title: "Bluetooth", icon: "mdi:bluetooth",
+  { id: "bluetooth", title: "Connection", icon: "mdi:connection",
     keys: ["link", "signal_level", "signal", "last_seen", "tx_power", "setting_motion_window",
            "setting_climate_window", "auto_window", "identify"] },
   { id: "wifi", title: "Wi-Fi (service mode)", icon: "mdi:wifi" },
@@ -262,6 +264,7 @@ class MoveSensorBlePanel extends HTMLElement {
   }
 
   connectedCallback() {
+    this._idTick = setInterval(() => this._fillIdentify(), 1000);
     this._tick = setInterval(() => { this._fillSince(); this._fillOnBattery(); }, 15000);   // the relative time moves on without a state change
     window.addEventListener("hashchange", this._onHash);
     window.addEventListener("keydown", this._onKey);
@@ -273,6 +276,7 @@ class MoveSensorBlePanel extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._tick);
+    clearInterval(this._idTick);
     window.removeEventListener("hashchange", this._onHash);
     window.removeEventListener("keydown", this._onKey);
     if (window.visualViewport) {
@@ -736,8 +740,9 @@ class MoveSensorBlePanel extends HTMLElement {
       const sum = this._summary(sec.id);
       if (sum) { panel.secondary = sum; panel.setAttribute("secondary", sum); }
       panel.addEventListener("expanded-changed", (e) => { this._open[sec.id] = e.detail.expanded; });
-      const icon = this._el("ha-icon", { slot: "leading-icon", icon: sec.icon });
+      const icon = this._el("ha-icon", { slot: "leading-icon", icon: this._secIcon(sec) });
       panel.appendChild(icon);
+      (this._secIcons = this._secIcons || {})[sec.id] = icon;
       const body = this._el("div", { class: "secgrid" });
       if (sec.id === "firmware") {
         this._fwNote = this._el("div", { class: "fwnote" });   // v1.27: новый ESPHome Builder → «Обновить»
@@ -754,6 +759,11 @@ class MoveSensorBlePanel extends HTMLElement {
         for (const k of keys) {
           if (k.startsWith("setting_")) { const el = this._setEl(k); if (el) body.appendChild(el); continue; }
           const c = this._infoCard(k); if (c) body.appendChild(this._card(c));
+          if (k === "identify" && c) {   // countdown under the button: waiting for the wake-up, then seconds of blinking left
+            this._idNote = this._el("p", { class: "note" });
+            body.appendChild(this._idNote);
+            this._fillIdentify();
+          }
         }
         if (sec.id === "power") {
           // v1.33: plain words first — what happened, why, what to do, then one check with its result.
@@ -811,7 +821,10 @@ class MoveSensorBlePanel extends HTMLElement {
     if (id === "bluetooth") {
       const seen = val("last_seen");
       const mins = seen && !isNaN(Date.parse(seen.state)) ? Math.round((Date.now() - Date.parse(seen.state)) / 60000) : null;
-      return [fmt("signal_level") && tr("Signal {v}", { v: fmt("signal_level") }),
+      // the signal shown is the one of the current channel (Wi-Fi or Bluetooth), so name the channel
+      const lnk = val("link");
+      return [lnk && lnk.state === "wifi" ? "Wi-Fi" : "Bluetooth",
+              fmt("signal_level") && tr("Signal {v}", { v: fmt("signal_level") }),
               mins !== null && (mins < 1 ? tr("seen just now") : tr("seen {n} min ago", { n: mins }))].filter(Boolean).join(" · ");
     }
     if (id === "wifi") return this._wifiState().title;
@@ -867,6 +880,28 @@ class MoveSensorBlePanel extends HTMLElement {
 
   // ---------- live bits (no re-render) ----------
   // phone Motion tile: how long the current state has lasted («12 минут назад»), in the HA language
+  // Identify: the sensor gets the command on its next wake (pending), then the LED blinks IDENTIFY_SECONDS (sent)
+  _fillIdentify() {
+    if (!this._idNote || !this._idNote.isConnected) return;
+    const st = this._st("identify");
+    const a = (st && st.attributes) || {};
+    let txt = "";
+    if (a.state === "pending") txt = tr("Waiting for the sensor to wake up (motion wakes it)…");
+    else if (a.state === "sent" && a.done && !isNaN(Date.parse(a.done))) {
+      const left = Math.ceil(10 - (Date.now() - Date.parse(a.done)) / 1000);   // IDENTIFY_SECONDS in const.py
+      if (left > 0 && left <= 10) txt = tr("LED is blinking: {n} s left", { n: left });
+    } else if (a.state === "error" && a.error) txt = tr("Blink failed: {e}", { e: a.error });
+    if (this._idNote.textContent !== txt) this._idNote.textContent = txt;
+    this._idNote.hidden = !txt;
+  }
+
+  // the "Connection" section shows the icon of the channel in use: Wi-Fi or Bluetooth
+  _secIcon(sec) {
+    if (sec.id !== "bluetooth") return sec.icon;
+    const lnk = this._st("link");
+    return lnk && lnk.state === "wifi" ? "mdi:wifi" : "mdi:bluetooth";
+  }
+
   _fillSince() {
     if (!this._since || !this._since.isConnected) return;
     const st = this._st("occupancy");
@@ -953,6 +988,9 @@ class MoveSensorBlePanel extends HTMLElement {
       if (id === "wifi" || !p.isConnected) continue;
       const sum = this._summary(id) || "";
       if (p.secondary !== sum) { p.secondary = sum; p.setAttribute("secondary", sum); }
+      const ic = this._secIcons && this._secIcons[id];
+      const want = ic && this._secIcon(SECTIONS.find((x) => x.id === id) || { id });
+      if (ic && want && ic.getAttribute("icon") !== want) { ic.icon = want; ic.setAttribute("icon", want); }
     }
     if (this._wifiBody && this._wifiBody.isConnected) {
       const ws = this._wifiState();
