@@ -247,3 +247,35 @@ def test_build_error_detail_names_the_compiler_error():
     assert ns["build_error_detail"]([]) == ""
     assert ns["build_error_detail"](["INFO Reading\n", "Failed config\n", "  Invalid ssid.\n"]) == "Invalid ssid."
     assert ns["error_lines"](log, 2)[-1].startswith("ERROR ninja")
+
+
+def _climate_mult_fn():
+    """Method climate_mult of the manager class, taken by AST (needs no Home Assistant)."""
+    tree = ast.parse(open(OTA, encoding="utf-8").read())
+    fn = next(n for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body
+              if isinstance(n, ast.FunctionDef) and n.name == "climate_mult")
+    ns = _load(OTA, {"fw_semver", "SMOOTH_CLIMATE_FW", "BAT_LOW_CLIMATE_MULT"})
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), OTA, "exec"), ns)  # noqa: S102
+    return ns["climate_mult"]
+
+
+def _mult(pct, fw="1.10.2 v2026.12.19.000000-abcdef12", low=10, charging=False):
+    me = types.SimpleNamespace(firmware_version=fw, charging=charging,
+                               data_value=lambda k: pct, value=lambda k: low)
+    return _climate_mult_fn()(me)
+
+
+def test_climate_mult_smooth_from_1_10_2():
+    """1.10.2: x1 at/above the low level, linear up to x4 at 0 % (same numbers as move_sensor_rtc.h)."""
+    assert _mult(50) == 1.0 and _mult(10) == 1.0
+    assert _mult(7) == pytest.approx(1.9)
+    assert _mult(3) == pytest.approx(3.1)
+    assert _mult(0) == pytest.approx(4.0)
+    assert _mult(7, charging=True) == 1.0
+
+
+def test_climate_mult_old_firmware_steps_to_4():
+    """Firmware before 1.10.2 jumps to x4 at <= low and keeps it until low + 5 %."""
+    assert _mult(7, fw="1.10.1 v2026.12.16.000000-abcdef12") == 4.0
+    assert _mult(13, fw="1.10.1 v2026.12.16.000000-abcdef12") == 4.0
+    assert _mult(15, fw="1.10.1 v2026.12.16.000000-abcdef12") == 1.0

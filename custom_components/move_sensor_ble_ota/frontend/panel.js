@@ -978,7 +978,17 @@ class MoveSensorBlePanel extends HTMLElement {
     // same rule as the integration's Repairs notice (ota.py silent_limit_min)
     const seen = this._st("last_seen");
     const ciSt = this._st("setting_climate_interval");
-    const ci = ciSt && !isNaN(parseFloat(ciSt.state)) ? parseFloat(ciSt.state) : 5;
+    let ci = ciSt && !isNaN(parseFloat(ciSt.state)) ? parseFloat(ciSt.state) : 5;
+    // low battery: the firmware reports climate less often (same numbers as ota.py climate_mult)
+    if (bat && !isNaN(parseFloat(bat.state)) && !this._charging()) {
+      const pct = parseFloat(bat.state);
+      const fwSt = this._st("firmware_version");
+      const m = fwSt && /^\s*(\d+)\.(\d+)\.(\d+)/.exec(fwSt.state || "");
+      const smooth = m && (+m[1] > 1 || (+m[1] === 1 && (+m[2] > 10 || (+m[2] === 10 && +m[3] >= 2))));
+      if (smooth) { if (pct < lowLevel && lowLevel > 0) ci *= 1 + 3 * (1 - Math.max(pct, 0) / lowLevel); }
+      else if (pct < lowLevel + 5) ci *= 4;
+      ci = Math.min(ci, 240);
+    }
     const opt = (this._dev && this._dev.silent_after) || "auto";
     const limit = ci <= 0 ? null : (/^\d+$/.test(opt) ? Math.max(parseFloat(opt), 2 * ci) : Math.max(15, 3 * ci));
     let silent = false;

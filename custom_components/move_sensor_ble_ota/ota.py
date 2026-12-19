@@ -179,6 +179,8 @@ FLAG_ROUTER = 0x4000
 FLAG_CHARGING = 0x80
 MOTION_MASK_190 = 0x7F
 CHARGING_FW = (1, 9, 0)
+SMOOTH_CLIMATE_FW = (1, 10, 2)   # 1.10.2: интервал климата растёт плавно с падением заряда (раньше сразу x4)
+BAT_LOW_CLIMATE_MULT = 4         # как в прошивке (move_sensor_rtc.h)
 SERVICE_FLAG_FRESH_S = 30.0   # пакет с флагами в сервисном режиме — раз в 5 с
 OWN_FLASH_WINDOW_S = 900.0    # 15 мин после своей прошивки новая сборка на датчике — своя
 
@@ -2482,6 +2484,24 @@ class OtaManager:
             ir.async_delete_issue(self.hass, DOMAIN, self._issue(kind))
         self.__dict__["_issues_on"] = set()
 
+    def climate_mult(self) -> float:
+        """Во сколько раз прошивка растягивает интервал климата из-за низкого заряда.
+        Считается теми же числами, что в прошивке (move_sensor_rtc.h bat_climate_mult), иначе при низком заряде
+        интеграция ждёт пакет раз в 5 мин, а датчик по задумке молчит дольше, и «связь потеряна».
+        Прошивка до 1.10.2 при заряде <= порога сразу x4 (и держит это до порога + 5 %)."""
+        pct = self.data_value("battery")
+        if pct is None or self.charging:
+            return 1.0
+        low = self.value("battery_low")
+        low = float(low) if low else 10.0
+        pct = float(pct)
+        sv = fw_semver(self.firmware_version)
+        if sv and tuple(int(x) for x in sv.split(".")) >= SMOOTH_CLIMATE_FW:
+            if pct >= low or low <= 0:
+                return 1.0
+            return 1.0 + (BAT_LOW_CLIMATE_MULT - 1) * (1.0 - max(pct, 0.0) / low)
+        return float(BAT_LOW_CLIMATE_MULT) if pct < low + 5 else 1.0
+
     def silent_limit_min(self) -> float | None:
         """Через сколько минут без данных датчик считается пропавшим. None — не следим
         (климат выключен: без движения датчик молчит сколько угодно, это норма)."""
@@ -2489,6 +2509,7 @@ class OtaManager:
         ci = 5.0 if ci is None else float(ci)
         if ci <= 0:
             return None
+        ci = min(ci * self.climate_mult(), 240.0)   # прошивка при низком заряде шлёт климат реже
         opt = str(self.entry.options.get(CONF_SILENT_AFTER, "auto"))
         if not opt.isdigit():
             return max(15.0, 3 * ci)
@@ -2530,6 +2551,7 @@ class OtaManager:
         ci = self.value("climate_interval")
         if not ci or self.last_seen is None or self.occupied or self.test_mode_on:
             return
+        ci = min(float(ci) * self.climate_mult(), 240.0)
         key = self.last_seen.isoformat()
         if key == self._missed_for:
             return
