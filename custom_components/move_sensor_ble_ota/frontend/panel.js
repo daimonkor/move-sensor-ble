@@ -23,7 +23,7 @@ const I18N = {
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
     "Temperature & humidity": "Температура и влажность",
-    "Waiting for the sensor to wake up (motion wakes it)…": "Ждём, пока датчик проснётся (его будит движение)…", "LED is blinking: {n} s left": "Светодиод мигает: ещё {n} с", "Blink failed: {e}": "Не получилось: {e}",
+    "Waiting for the sensor…": "Ждём датчик…", "Blinking · {n} s": "Мигает · {n} с", "Failed, try again": "Не вышло, ещё раз",
     "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Connection": "Связь", "Wi-Fi (service mode)": "Wi-Fi (сервисный режим)",
     "Calibration": "Калибровка", "Diagnostics": "Диагностика",
     "Days left": "Осталось дней", "Remaining": "Остаток", "Voltage": "Напряжение", "Charging": "Заряжается",
@@ -107,7 +107,7 @@ const I18N = {
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
     "Temperature & humidity": "Температура і вологість",
-    "Waiting for the sensor to wake up (motion wakes it)…": "Чекаємо, поки датчик прокинеться (його будить рух)…", "LED is blinking: {n} s left": "Світлодіод блимає: ще {n} с", "Blink failed: {e}": "Не вдалося: {e}",
+    "Waiting for the sensor…": "Чекаємо датчик…", "Blinking · {n} s": "Блимає · {n} с", "Failed, try again": "Не вийшло, ще раз",
     "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Connection": "Зв'язок", "Wi-Fi (service mode)": "Wi-Fi (сервісний режим)",
     "Calibration": "Калібрування", "Diagnostics": "Діагностика",
     "Days left": "Залишилось днів", "Remaining": "Залишок", "Voltage": "Напруга", "Charging": "Заряджається",
@@ -758,11 +758,11 @@ class MoveSensorBlePanel extends HTMLElement {
         const keys = [...sec.keys, ...(sec.id === "diagnostics" ? extra : [])];
         for (const k of keys) {
           if (k.startsWith("setting_")) { const el = this._setEl(k); if (el) body.appendChild(el); continue; }
-          const c = this._infoCard(k); if (c) body.appendChild(this._card(c));
-          if (k === "identify" && c) {   // countdown under the button: waiting for the wake-up, then seconds of blinking left
-            this._idNote = this._el("p", { class: "note" });
-            body.appendChild(this._idNote);
-            this._fillIdentify();
+          const c = this._infoCard(k);
+          if (c) {
+            const cardEl = this._card(c);
+            body.appendChild(cardEl);
+            if (k === "identify") { this._idCard = cardEl; this._idCfg = c; this._idLabel = null; this._fillIdentify(); }   // the countdown lives inside the button
           }
         }
         if (sec.id === "power") {
@@ -880,19 +880,24 @@ class MoveSensorBlePanel extends HTMLElement {
 
   // ---------- live bits (no re-render) ----------
   // phone Motion tile: how long the current state has lasted («12 минут назад»), in the HA language
-  // Identify: the sensor gets the command on its next wake (pending), then the LED blinks IDENTIFY_SECONDS (sent)
+  // Identify: the sensor gets the command on its next wake (pending), then the LED blinks IDENTIFY_SECONDS (sent).
+  // The button itself says what happens: «Blink LED» → «Waiting for the sensor…» → «Blinking · 7 s».
   _fillIdentify() {
-    if (!this._idNote || !this._idNote.isConnected) return;
+    if (!this._idCard || !this._idCard.isConnected || !this._idCfg) return;
     const st = this._st("identify");
     const a = (st && st.attributes) || {};
-    let txt = "";
-    if (a.state === "pending") txt = tr("Waiting for the sensor to wake up (motion wakes it)…");
+    let label = tr(ACTION_NAMES.identify);
+    if (a.state === "pending") label = tr("Waiting for the sensor…");
     else if (a.state === "sent" && a.done && !isNaN(Date.parse(a.done))) {
       const left = Math.ceil(10 - (Date.now() - Date.parse(a.done)) / 1000);   // IDENTIFY_SECONDS in const.py
-      if (left > 0 && left <= 10) txt = tr("LED is blinking: {n} s left", { n: left });
-    } else if (a.state === "error" && a.error) txt = tr("Blink failed: {e}", { e: a.error });
-    if (this._idNote.textContent !== txt) this._idNote.textContent = txt;
-    this._idNote.hidden = !txt;
+      if (left > 0 && left <= 10) label = tr("Blinking · {n} s", { n: left });
+    } else if (a.state === "error") label = tr("Failed, try again");
+    this._idCard.classList.toggle("idblink", a.state === "sent" && label !== tr(ACTION_NAMES.identify));   // frame pulses while the LED blinks
+    if (label === this._idLabel) return;
+    this._idLabel = label;
+    const cfg = { ...this._idCfg, entities: this._idCfg.entities.map((e) => ({ ...e, action_name: label })) };
+    if (typeof this._idCard.setConfig === "function") this._idCard.setConfig(cfg); else this._idCard.config = cfg;
+    this._idCard.hass = this._hass;
   }
 
   // the "Connection" section shows the icon of the channel in use: Wi-Fi or Bluetooth
@@ -1420,6 +1425,8 @@ const STYLE = `
   .tab:focus-visible, button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .content { max-width: 1180px; margin: 0 auto; padding: var(--ha-space-4, 16px); display: flex; flex-direction: column; gap: var(--ha-space-4, 16px); }
   .note { color: var(--secondary-text-color); font-size: 13px; margin: 0; }
+  @keyframes idpulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 2px var(--primary-color), 0 0 14px 0 var(--primary-color); } }
+  .idblink { border-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px)); animation: idpulse 0.8s ease-in-out infinite; }
   .tiles { display: grid; gap: var(--ha-space-3, 12px); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
   .tilewrap { position: relative; }
   .tiles .tilewrap > :first-child { height: 100%; }   /* the Motion tile has no graph: same height as its row */
