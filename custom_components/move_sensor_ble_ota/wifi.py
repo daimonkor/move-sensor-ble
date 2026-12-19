@@ -243,6 +243,23 @@ class WifiChannel:
     def has(self, key: str) -> bool:
         return key in self.entities
 
+    # ---------------- кнопка Identify по Wi-Fi ----------------
+    def identify_entity(self) -> str | None:
+        ent_reg = er.async_get(self.hass)
+        for reg_id, suf in self.all_entities.items():
+            if suf == "button/Identify":
+                ent = ent_reg.async_get(reg_id)
+                return ent.entity_id if ent else None
+        return None
+
+    async def async_identify(self) -> bool:
+        """Мигнуть светодиодом сразу по Wi-Fi (без окна BLE). False — нет канала/кнопки."""
+        eid = self.identify_entity() if self.live else None
+        if eid is None:
+            return False
+        await self.hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
+        return True
+
     # ---------------- запись настройки ----------------
     async def async_write(self, key: str, value) -> None:
         eid = self.entities[key]

@@ -3084,6 +3084,16 @@ class OtaManager:
         self._auth_unblock("Identify")
         self.identify = {"state": "pending", "requested": dt_util.now().isoformat()}
         self._notify()
+        if self.wifi_live:
+            # по Wi-Fi — сразу, без окна BLE; не вышло — останется pending для BLE
+            try:
+                if await self.wifi.async_identify():
+                    self.identify.update(state="sent", done=dt_util.now().isoformat(), error=None, via="wifi")
+                    _LOGGER.info("%s: identify over Wi-Fi — LED blinks", self.name)
+                    self._notify()
+                    return
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("%s: Wi-Fi identify failed: %s", self.name, err)
         self._ensure_worker()
 
     async def _send_identify(self, command) -> None:
