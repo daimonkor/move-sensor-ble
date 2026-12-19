@@ -29,7 +29,7 @@
 substitutions:
   # Версия прошивки (2026-11-16, 1.4.0): её показывает интеграция HA рядом с номером сборки, она же в
   # move_sensor_ble/CHANGELOG.md. Поднимает tools/changelog.py release X.Y.Z (руками — тоже здесь).
-  fw_version: "1.10.1"
+  fw_version: "1.10.2"
   # Значения по умолчанию — их переопределяет файл датчика в корне esphome/
   # (move-sensor-ble-<Device ID>.yaml: name, friendly_name, mac_suffix: "false").
   name: move-sensor-ble
@@ -496,6 +496,8 @@ sensor:
             const bool was_crit = ms::bat_crit;
             const int p = (int) id(bat).process_voltage(v);
             ms::bat_low = id(bat).is_low();
+            ms::bat_pct = (int8_t) p;   // 1.10.2: плавный интервал климата по заряду (move_sensor_rtc.h bat_climate_mult)
+            { const float bl = id(bat_low_level).state; if (!std::isnan(bl) && bl >= 1.0f && bl <= 100.0f) ms::bat_low_lvl = (int8_t) bl; }
             ms::bat_crit = id(bat).is_critical();
             if (ms::bat_crit != was_crit)
               ESP_LOGW("bat", "critical battery %s (%.3f V rest)", ms::bat_crit ? "ON - PIR off, check every 6 h" : "OFF - recharged", id(bat).rest_voltage());

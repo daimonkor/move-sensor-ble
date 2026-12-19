@@ -132,12 +132,24 @@ static constexpr uint32_t BAT_CRIT_CHECK_MS = 6UL * 3600 * 1000;
 // и влажность стояли 7-14 мин. Теперь время последней отправки хранится в RTC, на каждом
 // пробуждении проверяем срок, а сон в режиме «занято» ограничен сроком следующего отчёта.
 static RTC_DATA_ATTR int64_t climate_last_ms = 0;   // 0 = после холодного старта ещё не слали
+// 1.10.2: множитель интервала отчёта по заряду. Выше порога low — x1, дальше растёт линейно до
+// BAT_LOW_CLIMATE_MULT на 0 %. Раньше при <= low сразу x4 (5 -> 20 мин), и HA считал датчик пропавшим.
+// Те же числа считает интеграция Home Assistant (ota.py climate_mult) — менять только вместе.
+static RTC_DATA_ATTR int8_t bat_pct = 100;       // процент на последнем замере (на старте пробуждения)
+static RTC_DATA_ATTR int8_t bat_low_lvl = 10;    // порог low, % (настройка Battery low)
+static inline float bat_climate_mult() {
+  if (!bat_low || bat_low_lvl <= 0) return 1.0f;
+  float f = (float) bat_pct / (float) bat_low_lvl;
+  if (f > 1.0f) f = 1.0f;
+  if (f < 0.0f) f = 0.0f;
+  return 1.0f + (float) (BAT_LOW_CLIMATE_MULT - 1) * (1.0f - f);
+}
 // интервал отчёта в мс (минуты из настройки; быстрый тест — 30 с; 0 = отчёт выключен)
 static inline uint32_t climate_interval_ms(float minutes) {
   if (test_mode()) return TEST_WAKE_MS;
   if (std::isnan(minutes) || minutes < 1.0f) return 0;
-  // 1.4.0: батарея разряжена — отчёт реже (не дольше 4 ч)
-  float m = bat_low ? minutes * BAT_LOW_CLIMATE_MULT : minutes;
+  // 1.4.0: батарея разряжена — отчёт реже (не дольше 4 ч); 1.10.2: плавно от порога low (x1) до 0 % (x4)
+  float m = minutes * bat_climate_mult();
   if (m > 240.0f) m = 240.0f;
   return (uint32_t) (m * 60000.0f);
 }
