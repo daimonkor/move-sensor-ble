@@ -279,3 +279,17 @@ def test_climate_mult_old_firmware_steps_to_4():
     assert _mult(7, fw="1.10.1 v2026.12.16.000000-abcdef12") == 4.0
     assert _mult(13, fw="1.10.1 v2026.12.16.000000-abcdef12") == 4.0
     assert _mult(15, fw="1.10.1 v2026.12.16.000000-abcdef12") == 1.0
+
+
+def test_low_bat_interval_capped_at_15_min():
+    tree = ast.parse(open(OTA, encoding="utf-8").read())
+    fn = next(n for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body
+              if isinstance(n, ast.FunctionDef) and n.name == "low_bat_interval")
+    ns = _load(OTA, {"BAT_LOW_CLIMATE_MAX_MIN"})
+    ns["min"], ns["max"] = min, max
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), OTA, "exec"), ns)  # noqa: S102
+    f = ns["low_bat_interval"]
+    me = types.SimpleNamespace(climate_mult=lambda: 4.0)
+    assert f(me, 5) == 15.0          # 5 x 4 = 20 -> 15
+    assert f(me, 30) == 30.0         # already longer than the cap: not shortened
+    assert f(types.SimpleNamespace(climate_mult=lambda: 1.9), 5) == pytest.approx(9.5)
