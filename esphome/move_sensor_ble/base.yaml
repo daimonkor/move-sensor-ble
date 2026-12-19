@@ -29,7 +29,7 @@
 substitutions:
   # Версия прошивки (2026-11-16, 1.4.0): её показывает интеграция HA рядом с номером сборки, она же в
   # move_sensor_ble/CHANGELOG.md. Поднимает tools/changelog.py release X.Y.Z (руками — тоже здесь).
-  fw_version: "1.10.3"
+  fw_version: "1.10.4"
   # Значения по умолчанию — их переопределяет файл датчика в корне esphome/
   # (move-sensor-ble-<Device ID>.yaml: name, friendly_name, mac_suffix: "false").
   name: move-sensor-ble
@@ -1074,7 +1074,15 @@ interval:
           const bool sw = id(service_btn).state;
           if (sw && !id(service_by_switch)) {
             id(service_by_switch) = true;
-            id(service_enter).execute();
+            if (id(service_mode)) {
+              id(service_enter).execute();   // уже в сервисном режиме (включили из HA): Wi-Fi поднят
+            } else {
+              // 1.10.4: рычаг включили у работающего датчика — Wi-Fi «на лету» не цеплялся к роутеру
+              // (радио общее с Bluetooth-рекламой 20-30 мс). Перезагружаемся: на старте с замкнутым
+              // рычагом (boot_dispatch) Wi-Fi стартует раньше рекламы, и это работало.
+              ESP_LOGI("ms", "service switch ON while awake -> reboot into service mode");
+              id(reboot_service).execute();
+            }
           } else if (!sw && id(service_by_switch)) {
             id(service_by_switch) = false;
             id(service_exit).execute();
@@ -1551,6 +1559,14 @@ script:
                               - logger.log: "sleep until motion"
                               - deep_sleep.enter:
                                   id: ds
+
+  # 1.10.4: перезагрузка в сервисный режим (рычаг включён у работающего датчика)
+  - id: reboot_service
+    then:
+      - delay: 300ms
+      - lambda: |-
+          global_preferences->sync();
+          App.safe_reboot();
 
   - id: service_enter
     then:
