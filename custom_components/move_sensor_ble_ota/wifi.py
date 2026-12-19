@@ -133,6 +133,10 @@ class WifiChannel:
                 key = DATA_MAP.get(suf) or SETTING_MAP.get(suf)
                 if key:
                     self.entities[key] = ent.entity_id
+                if suf == "button/Identify" and ent.disabled_by is not None:
+                    # нужна для мигания по Wi-Fi (v1.35.13): выключенная кнопка тихо ничего не делает
+                    ent_reg.async_update_entity(ent.entity_id, disabled_by=None)
+                    _LOGGER.info("%s enabled: Identify over Wi-Fi", ent.entity_id)
                 if key == "build_version" and ent.disabled_by is not None:
                     # нужна интеграции (версия по Wi-Fi); остаётся скрытой в списке устройства
                     ent_reg.async_update_entity(ent.entity_id, disabled_by=None)
@@ -249,7 +253,12 @@ class WifiChannel:
         for reg_id, suf in self.all_entities.items():
             if suf == "button/Identify":
                 ent = ent_reg.async_get(reg_id)
-                return ent.entity_id if ent else None
+                if ent is None or ent.disabled_by is not None:
+                    return None          # выключена — нажатие молча не сработает, идём через BLE
+                st = self.hass.states.get(ent.entity_id)
+                if st is None or st.state == STATE_UNAVAILABLE:
+                    return None
+                return ent.entity_id
         return None
 
     async def async_identify(self) -> bool:
