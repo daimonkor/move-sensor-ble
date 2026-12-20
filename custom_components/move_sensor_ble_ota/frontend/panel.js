@@ -260,6 +260,16 @@ class MoveSensorBlePanel extends HTMLElement {
     this._open = { bluetooth: false };
     this._onHash = () => { const t = this._tabFromHash(); if (t !== this._tab) { this._tab = t; this._render(); } };
     this._onKey = (e) => { if (e.key === "Escape" && this._sheet) this._closeSheet(); };
+    // v1.35.22: like HA dialogs, the sheet has its own history entry, so Android Back closes it.
+    // A dialog HA opens over the sheet (history) keeps our entry ({...state} + its own), so coming back to it keeps the sheet.
+    this._onPop = (e) => {
+      if (this._sheetHist && !(e.state && e.state.msbSheet)) {
+        this._sheetHist = false;
+        if (this._sheet) this._closeSheet(true);
+        const after = this._afterPop; this._afterPop = null;
+        if (after) after();
+      }
+    };
     this._onVV = () => this._keyboard();
     // v1.35.18: the header stays on top; once the page scrolls under it, it turns frosted (blur)
     this._onScroll = () => {
@@ -275,6 +285,7 @@ class MoveSensorBlePanel extends HTMLElement {
     this._tick = setInterval(() => { this._fillSince(); this._fillOnBattery(); }, 15000);   // the relative time moves on without a state change
     window.addEventListener("hashchange", this._onHash);
     window.addEventListener("keydown", this._onKey);
+    window.addEventListener("popstate", this._onPop);
     window.addEventListener("scroll", this._onScroll, { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", this._onVV);
@@ -287,6 +298,7 @@ class MoveSensorBlePanel extends HTMLElement {
     clearInterval(this._idTick);
     window.removeEventListener("hashchange", this._onHash);
     window.removeEventListener("keydown", this._onKey);
+    window.removeEventListener("popstate", this._onPop);
     window.removeEventListener("scroll", this._onScroll);
     if (window.visualViewport) {
       window.visualViewport.removeEventListener("resize", this._onVV);
@@ -1344,9 +1356,20 @@ class MoveSensorBlePanel extends HTMLElement {
     this._lastFocus = this.shadowRoot.activeElement || document.activeElement;
     this._sheet = key;
     this._renderSheet();
+    if (this._sheetEl && !this._sheetHist) {
+      try { history.pushState({ ...(history.state || {}), msbSheet: key }, ""); this._sheetHist = true; } catch (_) { /* no history */ }
+    }
   }
 
-  _closeSheet() {
+  // fromPop: Back already left our entry; otherwise leave it here, like HA dialogs do on close
+  _closeSheet(fromPop, after) {
+    if (!fromPop && this._sheetHist) {
+      this._sheetHist = false;
+      this._afterPop = null;
+      const pop = () => { window.removeEventListener("popstate", pop); if (after) after(); };
+      if (after) window.addEventListener("popstate", pop);
+      history.back();
+    } else if (after) after();
     this._sheet = null;
     if (this._sheetEl) this._sheetEl.remove();
     this._sheetEl = null;
@@ -1364,7 +1387,7 @@ class MoveSensorBlePanel extends HTMLElement {
     const id = sh && this._id(sh.entity);
     if (!id) { this._sheet = null; return; }
     const scrim = this._el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) this._closeSheet(); } });
-    const dlg = this._el("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": tr(sh.title) });
+    const dlg = this._el("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": tr(sh.title), tabindex: "-1" });
     // v1.35.18: grip + header float over the body; the body scrolls under them and they turn frosted
     const top = this._el("div", { class: "sheettop" });
     top.appendChild(this._el("div", { class: "grip", "aria-hidden": "true" }));
@@ -1375,7 +1398,7 @@ class MoveSensorBlePanel extends HTMLElement {
       this._el("div", { class: "sheettitle", text: tr(sh.title) }),
       this._el("button", { class: "iconbtn", "aria-label": tr("Home Assistant history and statistics"), title: tr("Home Assistant history and statistics"),
                            onclick: () => this._moreInfo(id) }, [this._el("ha-icon", { icon: "mdi:chart-line" })]),
-      this._el("button", { class: "textbtn", text: tr("All settings"), onclick: () => { this._closeSheet(); location.hash = "settings"; } }),
+      this._el("button", { class: "textbtn", text: tr("All settings"), onclick: () => this._closeSheet(false, () => { location.hash = "settings"; }) }),
     ]));
     const body = this._el("div", { class: "sheetbody" });
     body.appendChild(this._card({ type: "tile", entity: id, name: tr(sh.title), tap_action: { action: "more-info" },
@@ -1446,12 +1469,44 @@ class MoveSensorBlePanel extends HTMLElement {
     this._keyboard();
     this._fillPending();
     this._fillOnBattery();
-    setTimeout(() => close.focus(), 0);
+    // v1.35.22: focus the sheet itself, not «✕» (HA sheets focus only an [autofocus] field) — a focused «✕»
+    // drew the keyboard ring after a tap on Android. Tab still starts inside the sheet.
+    setTimeout(() => dlg.focus({ preventScroll: true }), 0);
+    this._swipeClose(dlg, top);
     // keep a focused field above the on-screen keyboard
     body.addEventListener("focusin", (e) => {
       const t = e.composedPath()[0];
       setTimeout(() => { try { t.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (_) { /* old browsers */ } }, 300);
     });
+  }
+
+  // v1.35.22: drag the grip/header down to close, like HA's bottom sheet (phones only, where the grip shows)
+  _swipeClose(dlg, handle) {
+    let y0 = null, t0 = 0, dy = 0;
+    const end = () => {
+      if (y0 === null) return;
+      const v = dy / Math.max(1, performance.now() - t0);
+      y0 = null;
+      dlg.style.transition = "transform 0.2s ease-out";
+      if (dy > dlg.offsetHeight * 0.25 || (dy > 24 && v > 0.5)) {
+        dlg.style.transform = "translateY(100%)";
+        setTimeout(() => { if (dlg.isConnected) this._closeSheet(); }, 180);
+      } else dlg.style.transform = "";
+    };
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" || !window.matchMedia("(max-width: 600px)").matches) return;
+      if (e.composedPath().some((n) => n.tagName === "BUTTON")) return;
+      y0 = e.clientY; t0 = performance.now(); dy = 0;
+      dlg.style.transition = "none";
+      try { handle.setPointerCapture(e.pointerId); } catch (_) { /* old browsers */ }
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.clientY - y0);
+      dlg.style.transform = dy ? `translateY(${dy}px)` : "";
+    });
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
   }
 
   _keyboard() {
@@ -1640,6 +1695,12 @@ const STYLE = `
   .iconbtn { width: 48px; height: 48px; border-radius: 24px; border: 0; background: none; color: var(--primary-text-color); cursor: pointer;
              display: flex; align-items: center; justify-content: center; flex: none; }
   .iconbtn:hover { background: var(--secondary-background-color); }
+  /* v1.35.22: like ha-icon-button — no Android tap flash, a soft circle while pressed, keyboard ring drawn inside the circle */
+  .iconbtn, .textbtn { -webkit-tap-highlight-color: transparent; }
+  .iconbtn:active { background: color-mix(in srgb, currentColor 12%, transparent); }
+  .iconbtn:focus-visible { outline-offset: -4px; }
+  .sheet:focus { outline: none; }
+  .sheettop { touch-action: none; }
   /* v1.35.21: the body is its own stacking context, so chart tooltips (z-index) stay under the sheet header */
   .sheetbody { position: relative; isolation: isolate; padding: var(--toph, 72px) var(--ha-space-4, 16px) var(--ha-space-6, 24px);
                scroll-padding-top: var(--toph, 72px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px);
