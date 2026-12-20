@@ -261,6 +261,8 @@ class MoveSensorBlePanel extends HTMLElement {
     this._onHash = () => { const t = this._tabFromHash(); if (t !== this._tab) { this._tab = t; this._render(); } };
     this._onKey = (e) => { if (e.key === "Escape" && this._sheet) this._closeSheet(); };
     this._onVV = () => this._keyboard();
+    // v1.35.18: the header stays on top; once the page scrolls under it, it turns frosted (blur)
+    this._onScroll = () => { if (this._appbar) this._appbar.classList.toggle("scrolled", window.scrollY > 0); };
   }
 
   connectedCallback() {
@@ -268,6 +270,7 @@ class MoveSensorBlePanel extends HTMLElement {
     this._tick = setInterval(() => { this._fillSince(); this._fillOnBattery(); }, 15000);   // the relative time moves on without a state change
     window.addEventListener("hashchange", this._onHash);
     window.addEventListener("keydown", this._onKey);
+    window.addEventListener("scroll", this._onScroll, { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", this._onVV);
       window.visualViewport.addEventListener("scroll", this._onVV);
@@ -279,6 +282,7 @@ class MoveSensorBlePanel extends HTMLElement {
     clearInterval(this._idTick);
     window.removeEventListener("hashchange", this._onHash);
     window.removeEventListener("keydown", this._onKey);
+    window.removeEventListener("scroll", this._onScroll);
     if (window.visualViewport) {
       window.visualViewport.removeEventListener("resize", this._onVV);
       window.visualViewport.removeEventListener("scroll", this._onVV);
@@ -592,6 +596,8 @@ class MoveSensorBlePanel extends HTMLElement {
       const root = this.shadowRoot;
       root.innerHTML = "";
       root.appendChild(this._el("style", { text: STYLE }));
+      const bar = this._el("header", { class: "appbar" });
+      this._appbar = bar;
       const head = this._el("div", { class: "toolbar" });
       this._menu = document.createElement("ha-menu-button");
       this._menu.hass = this._hass;
@@ -603,7 +609,7 @@ class MoveSensorBlePanel extends HTMLElement {
         this._verBtn = this._el("button", { class: "ver", title: tr("About"), onclick: () => { location.hash = "about"; } });
         head.appendChild(this._verBtn);
       }
-      root.appendChild(head);
+      bar.appendChild(head);
 
       const tabs = this._el("div", { class: "tabs", role: "tablist", "aria-label": tr("Panel sections") });
       for (const t of TABS) {
@@ -615,7 +621,9 @@ class MoveSensorBlePanel extends HTMLElement {
         if (t.id === "about") { this._aboutTab = b; b.appendChild(this._el("span", { class: "dot", hidden: true })); }
         tabs.appendChild(b);
       }
-      root.appendChild(tabs);
+      bar.appendChild(tabs);
+      root.appendChild(bar);
+      this._onScroll();
       this._fillVer();   // after the tabs: the «About» dot lives there
 
       const main = this._el("div", { class: "content" });
@@ -1352,10 +1360,12 @@ class MoveSensorBlePanel extends HTMLElement {
     if (!id) { this._sheet = null; return; }
     const scrim = this._el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) this._closeSheet(); } });
     const dlg = this._el("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": tr(sh.title) });
-    dlg.appendChild(this._el("div", { class: "grip", "aria-hidden": "true" }));
+    // v1.35.18: grip + header float over the body; the body scrolls under them and they turn frosted
+    const top = this._el("div", { class: "sheettop" });
+    top.appendChild(this._el("div", { class: "grip", "aria-hidden": "true" }));
     const close = this._el("button", { class: "iconbtn", "aria-label": tr("Close"), onclick: () => this._closeSheet() },
                            [this._el("ha-icon", { icon: "mdi:close" })]);
-    dlg.appendChild(this._el("div", { class: "sheethead" }, [
+    top.appendChild(this._el("div", { class: "sheethead" }, [
       close,
       this._el("div", { class: "sheettitle", text: tr(sh.title) }),
       this._el("button", { class: "iconbtn", "aria-label": tr("Home Assistant history and statistics"), title: tr("Home Assistant history and statistics"),
@@ -1414,9 +1424,14 @@ class MoveSensorBlePanel extends HTMLElement {
     for (const k of sh.settings) { const el = this._setEl(k); if (el) body.appendChild(el); }
     this._sheetBody = body;
     dlg.appendChild(body);
+    dlg.appendChild(top);
+    body.addEventListener("scroll", () => top.classList.toggle("scrolled", body.scrollTop > 0), { passive: true });
+    const fitTop = () => dlg.style.setProperty("--toph", `${top.offsetHeight}px`);
+    if (window.ResizeObserver) new ResizeObserver(fitTop).observe(top);
     scrim.appendChild(dlg);
     this.shadowRoot.appendChild(scrim);
     this._sheetEl = scrim;
+    fitTop();
     this._keyboard();
     this._fillPending();
     this._fillOnBattery();
@@ -1444,6 +1459,15 @@ const STYLE = `
              border-bottom: var(--app-header-border-bottom, none); font-size: 20px; }
   .tabs { display: flex; gap: var(--ha-space-1, 4px); padding: 0 var(--ha-space-4, 16px);
           background: var(--app-header-background-color); border-bottom: 1px solid var(--divider-color); }
+  /* v1.35.18: header + tabs stay on top; scrolled content shows through them blurred */
+  .appbar { position: sticky; top: 0; z-index: 5; background: var(--app-header-background-color);
+            transition: background-color 0.2s, box-shadow 0.2s; }
+  .appbar .toolbar, .appbar .tabs { background: transparent; }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .appbar.scrolled { background: color-mix(in srgb, var(--app-header-background-color, var(--primary-background-color)) 70%, transparent);
+                       -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+                       box-shadow: 0 1px 8px rgba(0, 0, 0, 0.25); }
+  }
   .tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--secondary-text-color); font: inherit;
          font-size: 14px; font-weight: 500; padding: 0 var(--ha-space-4, 16px); min-height: 48px; cursor: pointer; }
   .tab.on { color: var(--primary-color); border-bottom-color: var(--primary-color); }
@@ -1587,21 +1611,30 @@ const STYLE = `
   .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center;
            padding: var(--ha-space-6, 24px); box-sizing: border-box; animation: fade var(--ha-animation-base-duration, 350ms) ease-out; }
   /* v1.35.6: only the body scrolls (thin bar under the header), so the bar never runs over the rounded corners */
-  .sheet { width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: hidden; display: flex; flex-direction: column; background: var(--card-background-color);
+  .sheet { position: relative; width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: hidden; display: flex; flex-direction: column; background: var(--card-background-color);
            border-radius: var(--ha-dialog-border-radius, 28px); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
            animation: up var(--ha-animation-base-duration, 350ms) ease-out; }
+  /* v1.35.18: grip + header float over the body, which scrolls under them (padding-top = their height) */
+  .sheettop { position: absolute; top: 0; inset-inline: 0; z-index: 2; background: var(--card-background-color);
+              border-bottom: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .sheettop.scrolled { background: color-mix(in srgb, var(--card-background-color) 70%, transparent);
+                         -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+                         border-bottom-color: var(--divider-color); }
+  }
   .grip, .sheethead { flex: none; }
   .grip { display: none; width: 36px; height: 4px; border-radius: 2px; background: var(--divider-color); margin: 10px auto 0; }
-  .sheethead { display: flex; align-items: center; gap: var(--ha-space-1, 4px); padding: var(--ha-space-3, 12px) var(--ha-space-3, 12px) 0; position: sticky; top: 0;
-               background: var(--card-background-color); z-index: 1; }
+  .sheethead { display: flex; align-items: center; gap: var(--ha-space-1, 4px); padding: var(--ha-space-3, 12px) var(--ha-space-3, 12px) var(--ha-space-2, 8px); }
   .sheettitle { flex: 1 1 auto; font-size: 22px; }
   .iconbtn { width: 48px; height: 48px; border-radius: 24px; border: 0; background: none; color: var(--primary-text-color); cursor: pointer;
              display: flex; align-items: center; justify-content: center; flex: none; }
   .iconbtn:hover { background: var(--secondary-background-color); }
-  .sheetbody { padding: var(--ha-space-2, 8px) var(--ha-space-4, 16px) var(--ha-space-6, 24px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px);
+  .sheetbody { padding: var(--toph, 72px) var(--ha-space-4, 16px) var(--ha-space-6, 24px);
+               scroll-padding-top: var(--toph, 72px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px);
                flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
                scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)) transparent; }
   .sheetbody::-webkit-scrollbar { width: 6px; }
+  .sheetbody::-webkit-scrollbar-track { margin-top: var(--toph, 72px); }
   .sheetbody::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)); }
   @keyframes up { from { transform: translateY(48px); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
