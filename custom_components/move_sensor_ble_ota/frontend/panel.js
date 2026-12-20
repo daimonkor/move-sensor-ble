@@ -261,8 +261,13 @@ class MoveSensorBlePanel extends HTMLElement {
     this._onHash = () => { const t = this._tabFromHash(); if (t !== this._tab) { this._tab = t; this._render(); } };
     this._onKey = (e) => { if (e.key === "Escape" && this._sheet) this._closeSheet(); };
     this._onVV = () => this._keyboard();
-    // v1.35.19: the header stays on top; once the page scrolls under it, it turns frosted (blur)
-    this._onScroll = () => { if (this._appbar) this._appbar.classList.toggle("scrolled", window.scrollY > 0); };
+    // v1.35.18: the header stays on top; once the page scrolls under it, it turns frosted (blur)
+    this._onScroll = () => {
+      if (!this._appbar) return;
+      const y = window.scrollY;
+      if (y > 6) this._appbar.classList.add("scrolled");
+      else if (y <= 0) this._appbar.classList.remove("scrolled");
+    };
   }
 
   connectedCallback() {
@@ -1360,7 +1365,7 @@ class MoveSensorBlePanel extends HTMLElement {
     if (!id) { this._sheet = null; return; }
     const scrim = this._el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) this._closeSheet(); } });
     const dlg = this._el("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": tr(sh.title) });
-    // v1.35.19: grip + header float over the body; the body scrolls under them and they turn frosted
+    // v1.35.18: grip + header float over the body; the body scrolls under them and they turn frosted
     const top = this._el("div", { class: "sheettop" });
     top.appendChild(this._el("div", { class: "grip", "aria-hidden": "true" }));
     const close = this._el("button", { class: "iconbtn", "aria-label": tr("Close"), onclick: () => this._closeSheet() },
@@ -1425,7 +1430,13 @@ class MoveSensorBlePanel extends HTMLElement {
     this._sheetBody = body;
     dlg.appendChild(body);
     dlg.appendChild(top);
-    body.addEventListener("scroll", () => top.classList.toggle("scrolled", body.scrollTop > 0), { passive: true });
+    // v1.35.20: hysteresis — the frost turns on after 6 px and off only at the very top, so the header does not
+    // flicker when the scroll position hovers around 0 (overscroll, momentum).
+    body.addEventListener("scroll", () => {
+      const y = body.scrollTop;
+      if (y > 6) top.classList.add("scrolled");
+      else if (y <= 0) top.classList.remove("scrolled");
+    }, { passive: true });
     const fitTop = () => dlg.style.setProperty("--toph", `${top.offsetHeight}px`);
     if (window.ResizeObserver) new ResizeObserver(fitTop).observe(top);
     scrim.appendChild(dlg);
@@ -1459,7 +1470,7 @@ const STYLE = `
              border-bottom: var(--app-header-border-bottom, none); font-size: 20px; }
   .tabs { display: flex; gap: var(--ha-space-1, 4px); padding: 0 var(--ha-space-4, 16px);
           background: var(--app-header-background-color); border-bottom: 1px solid var(--divider-color); }
-  /* v1.35.19: header + tabs stay on top; scrolled content shows through them blurred */
+  /* v1.35.18: header + tabs stay on top; scrolled content shows through them blurred */
   .appbar { position: sticky; top: 0; z-index: 5; background: var(--app-header-background-color);
             transition: background-color 0.2s, box-shadow 0.2s; }
   .appbar .toolbar, .appbar .tabs { background: transparent; }
@@ -1614,7 +1625,7 @@ const STYLE = `
   .sheet { position: relative; width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: hidden; display: flex; flex-direction: column; background: var(--card-background-color);
            border-radius: var(--ha-dialog-border-radius, 28px); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
            animation: up var(--ha-animation-base-duration, 350ms) ease-out; }
-  /* v1.35.19: grip + header float over the body, which scrolls under them (padding-top = their height) */
+  /* v1.35.18: grip + header float over the body, which scrolls under them (padding-top = their height) */
   .sheettop { position: absolute; top: 0; inset-inline: 0; z-index: 2; background: var(--card-background-color);
               border-bottom: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; }
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
