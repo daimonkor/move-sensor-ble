@@ -678,6 +678,12 @@ class MoveSensorBlePanel extends HTMLElement {
           title: tr("Time on battery since the last charge and the forecast until empty") },
           [this._el("div"), this._el("div")]);
         wrap.appendChild(this._obPill);
+        // v1.35.15: the tile width changes (window, sidebar, rotation): re-check one line vs two
+        if (this._obRO) this._obRO.disconnect();
+        if (window.ResizeObserver) {
+          this._obRO = new ResizeObserver(() => this._layoutOb());
+          this._obRO.observe(this._obPill);
+        }
         this._obTile = tile;
         this._reserveObLine(0);
       }
@@ -944,13 +950,32 @@ class MoveSensorBlePanel extends HTMLElement {
       return null;
     })(tile);
     if (!feat) { if (tries < 30) setTimeout(() => this._reserveObLine(tries + 1), 100); return; }
-    // v1.35.14: on a phone the two parts take two lines, so the graph starts 14 px lower still
-    const two = this._obPill && this._obPill.classList.contains("two");
-    const top = two ? "34px" : "20px";
+    // v1.35.15: the graph starts below the text — one line or two (20 px for one line, as before)
+    const pill = this._obPill;
+    let top = "20px";
+    if (pill && pill.isConnected && !pill.hidden && pill.offsetHeight) {
+      const lh = parseFloat(getComputedStyle(pill).lineHeight) || 16;
+      top = `${Math.round(20 + Math.max(0, pill.offsetHeight - lh))}px`;
+    }
     if (feat.style.getPropertyValue("--feature-height") !== "22px" || feat.style.marginTop !== top) {
       feat.style.setProperty("--feature-height", "22px");
       feat.style.marginTop = top;
     }
+  }
+
+  // v1.35.15: «Elapsed …» and «Left …» in one line when both fit in full, else in two lines; never cut.
+  // Always two on a phone. Measured with the line wrapping freely: the second part dropping lower = no room.
+  _layoutOb() {
+    const pill = this._obPill;
+    if (!pill || !pill.isConnected) return;
+    let two = this._narrow;
+    if (!two && !pill.hidden && pill.clientWidth) {
+      const [a, b] = pill.children;
+      pill.classList.remove("two");
+      two = !!(b && !b.hidden && a.textContent && b.offsetTop > a.offsetTop + 2);
+    }
+    if (pill.classList.contains("two") !== two) pill.classList.toggle("two", two);
+    this._reserveObLine(30);
   }
 
   _fillOnBattery() {
@@ -963,14 +988,7 @@ class MoveSensorBlePanel extends HTMLElement {
         if (rows[i].textContent !== t) rows[i].textContent = t;
         rows[i].hidden = !t;
       }
-      // one line if it fits (wide screen), else two; the graph below makes room in _reserveObLine
-      let two = this._narrow;
-      if (!two && !this._obPill.hidden) {
-        this._obPill.classList.remove("two");
-        two = this._obPill.scrollWidth > this._obPill.clientWidth + 1;
-      }
-      if (this._obPill.classList.contains("two") !== two) this._obPill.classList.toggle("two", two);
-      this._reserveObLine(30);
+      this._layoutOb();
     }
     if (this._obSheet && this._obSheet.isConnected) {
       const title = this._obSheet.querySelector(".obtitle"), sub = this._obSheet.querySelector(".attsub");
@@ -1459,17 +1477,18 @@ const STYLE = `
   .chg ha-icon { --mdc-icon-size: 16px; }
   /* v1.34.3: one quiet line under the card name, over the empty top of the graph — never over the name */
   /* v1.34.3: one quiet line between the card name and its graph — never over the name */
-  .obt { position: absolute; bottom: 24px; inset-inline: 16px 16px; display: flex; gap: 6px; font-size: 12px; line-height: 16px;
+  .obt { position: absolute; bottom: 24px; inset-inline: 16px 16px; display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; line-height: 16px;
          pointer-events: none; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; }
   .obt > div { overflow: hidden; text-overflow: ellipsis; }
   .obt > div + div::before { content: "· "; }
-  .obt > div:first-child { flex: none; }
+  .obt > div { flex: none; max-width: 100%; }   /* v1.35.15: a part wraps to the next line whole, never shrinks */
   .obt > div { color: var(--primary-text-color); font-weight: 500; }   /* both parts alike (v1.34.6) */
   .obt [hidden], .obt[hidden] { display: none; }
   .obt.narrow { inset-inline: 4px 4px; justify-content: center; gap: 4px; font-size: 11px; line-height: 14px; }
   /* v1.35.14: «Elapsed …» and «Left …» in two centred lines, each in full — always on a phone,
      on a wide screen only when one line does not fit the tile */
-  .obt.two { flex-direction: column; align-items: center; gap: 0; bottom: 22px; }
+  .obt.two { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 0; bottom: 22px; }
+  .obt.narrow.two { align-items: center; }
   .obt.two > div { max-width: 100%; }
   .obt.two > div + div::before { content: none; }
   .obt ha-icon { --mdc-icon-size: 16px; }
