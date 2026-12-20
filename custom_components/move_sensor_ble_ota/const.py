@@ -5,7 +5,7 @@ DOMAIN = "move_sensor_ble_ota"
 # v1.35.16: репозиторий переименован move-sensor-ble-ota → move-sensor-ble (домен и папка интеграции те же).
 # Marketplace может держать запись под старым или новым именем, поэтому ищем по id, потом по обоим именам.
 REPO = "daimonkor/move-sensor-ble"
-REPO_OLD = "daimonkor/move-sensor-ble"
+REPO_OLD = "daimonkor/move-sensor-ble-ota"
 REPO_ID = 1457972864
 REPO_URL = f"https://github.com/{REPO}"
 
