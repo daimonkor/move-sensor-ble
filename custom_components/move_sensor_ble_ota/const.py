@@ -2,6 +2,30 @@
 
 DOMAIN = "move_sensor_ble_ota"
 
+# v1.35.16: репозиторий переименован move-sensor-ble-ota → move-sensor-ble (домен и папка интеграции те же).
+# Marketplace может держать запись под старым или новым именем, поэтому ищем по id, потом по обоим именам.
+REPO = "daimonkor/move-sensor-ble"
+REPO_OLD = "daimonkor/move-sensor-ble"
+REPO_ID = 1457972864
+REPO_URL = f"https://github.com/{REPO}"
+
+
+def find_marketplace_repo(repositories):
+    """Запись нашего репозитория в Marketplace (по id, новому или старому имени) или None."""
+    get_by_id = getattr(repositories, "get_by_id", None)
+    if get_by_id is not None:
+        try:
+            repo = get_by_id(str(REPO_ID))
+            if repo is not None:
+                return repo
+        except Exception:  # noqa: BLE001 — внутренности Marketplace могут поменяться
+            pass
+    for name in (REPO, REPO_OLD):
+        repo = repositories.get_by_full_name(name)
+        if repo is not None:
+            return repo
+    return None
+
 CONF_ADDRESS = "address"
 CONF_KEY = "key"
 CONF_FIRMWARE_DIR = "firmware_dir"

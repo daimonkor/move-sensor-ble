@@ -38,7 +38,7 @@ def overall_percentage(status: str, progress: int | None) -> int | None:
 from .entity import OtaEntity
 from .ota import OtaError, ota_status_text
 
-CHANGELOG_URL = "https://github.com/daimonkor/move-sensor-ble-ota/blob/main/esphome/move_sensor_ble/CHANGELOG.md"
+CHANGELOG_URL = "https://github.com/daimonkor/move-sensor-ble/blob/main/esphome/move_sensor_ble/CHANGELOG.md"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:

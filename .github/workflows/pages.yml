@@ -1,5 +1,5 @@
 # Документация: один источник — custom_components/move_sensor_ble_ota/docs (её же показывает HA).
-# Публикуется на GitHub Pages при каждом изменении: https://daimonkor.github.io/move-sensor-ble-ota/
+# Публикуется на GitHub Pages при каждом изменении: https://daimonkor.github.io/move-sensor-ble/
 name: Docs to GitHub Pages
 
 on:

@@ -1174,7 +1174,7 @@ class MoveSensorBlePanel extends HTMLElement {
   _about(main) {
     const cfg = this._config || {};
     const ver = cfg.version || "?";
-    const repo = cfg.repo || "https://github.com/daimonkor/move-sensor-ble-ota";
+    const repo = cfg.repo || "https://github.com/daimonkor/move-sensor-ble";
     const card = (children) => { const c = document.createElement("ha-card"); const b = this._el("div", { class: "aboutcard" }, children); c.appendChild(b); return c; };
     const link = (text, href, icon, internal) => this._el("a", internal ? { class: "alink", href } : { class: "alink", href, target: "_blank", rel: "noreferrer" },
       [this._el("ha-icon", { icon }), this._el("span", { text })]);

@@ -21,11 +21,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .const import DOMAIN, REPO, find_marketplace_repo
 
 _LOGGER = logging.getLogger(__name__)
 
-REPO = "daimonkor/move-sensor-ble-ota"
 UNIQUE_ID = f"{DOMAIN}_integration_update"
 _FLAG = f"{DOMAIN}_intupdate_added"
 NOTIFY_ID = f"{DOMAIN}_restart_after_update"
@@ -36,7 +35,7 @@ def marketplace_repo(hass: HomeAssistant):
     """Запись нашего репозитория в Marketplace или None."""
     try:
         entries = hass.config_entries.async_loaded_entries("marketplace")
-        return entries[0].runtime_data.repositories.get_by_full_name(REPO) if entries else None
+        return find_marketplace_repo(entries[0].runtime_data.repositories) if entries else None
     except Exception:  # noqa: BLE001 — внутренности Marketplace могут поменяться
         return None
 

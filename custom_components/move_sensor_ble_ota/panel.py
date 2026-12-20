@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .const import DOMAIN, REPO_URL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +25,6 @@ PANEL_URL = "move-sensor-ble-panel"
 PANEL_COMPONENT = "move-sensor-ble-panel"
 STATIC_URL = f"/{DOMAIN}_static"
 _STATIC_DONE = f"{DOMAIN}_panel_static"
-REPO_URL = "https://github.com/daimonkor/move-sensor-ble-ota"
 
 
 def _read_version() -> str:

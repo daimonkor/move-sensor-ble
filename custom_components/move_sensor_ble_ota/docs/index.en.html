@@ -190,7 +190,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
         <span class="badge"><svg class="i"><use href="#i-bt"/></svg>BLE · BTHome</span>
         <span class="badge"><svg class="i"><use href="#i-chip"/></svg>XIAO ESP32-C3 · ESPHome</span>
         <span class="badge"><svg class="i"><use href="#i-box"/></svg>Home Assistant 2026.3+</span>
-        <a class="badge" href="https://github.com/daimonkor/move-sensor-ble-ota" target="_blank" rel="noopener"><svg class="i"><use href="#i-github"/></svg>GitHub</a>
+        <a class="badge" href="https://github.com/daimonkor/move-sensor-ble" target="_blank" rel="noopener"><svg class="i"><use href="#i-github"/></svg>GitHub</a>
       </div>
       <div class="lang"><a href="index.html?lang=ru" data-lang="ru">RU</a><a href="index.uk.html" data-lang="uk">UK</a><a href="index.en.html" class="on" data-lang="en">EN</a></div>
     </div>
@@ -220,10 +220,10 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
   <h2><span class="ic bg-green"><svg class="i"><use href="#i-chip"/></svg></span>Quick start</h2>
   <p class="lead">From parts on the table to motion in Home Assistant. You need Home Assistant with the <b>ESPHome Builder</b> add-on,
     the <b>Bluetooth</b> integration and an <b>ESPHome Bluetooth proxy</b> near the sensor. Files are in the
-    <a href="https://github.com/daimonkor/move-sensor-ble-ota" target="_blank" rel="noopener">GitHub repository</a>.</p>
+    <a href="https://github.com/daimonkor/move-sensor-ble" target="_blank" rel="noopener">GitHub repository</a>.</p>
   <ol class="steps">
     <li><b>Solder</b> the XIAO ESP32-C3, SR602 PIR, SHT41 and LiPo as in the header of
-      <a href="https://github.com/daimonkor/move-sensor-ble-ota/blob/main/esphome/move_sensor_ble/base.yaml" target="_blank" rel="noopener"><code>esphome/move_sensor_ble/base.yaml</code></a>
+      <a href="https://github.com/daimonkor/move-sensor-ble/blob/main/esphome/move_sensor_ble/base.yaml" target="_blank" rel="noopener"><code>esphome/move_sensor_ble/base.yaml</code></a>
       (pins, divider, LED, service switch).</li>
     <li><b>Copy the firmware</b> into Home Assistant: everything from the repository's <code>esphome/</code> → <code>/config/esphome/</code>.</li>
     <li><b>Secrets</b>: <code>secrets.example.yaml</code> → <code>/config/esphome/secrets.yaml</code> (or add its lines to yours) and fill in
@@ -274,7 +274,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
     near the sensor (<code>bluetooth_proxy:</code> on an ESP32 — active connections are on by default).
     The sensor firmware must have <code>ble_ota:</code> in the <code>bthome:</code> block.</p>
   <div class="mylinks">
-    <a href="/_my_redirect/hacs_repository?owner=daimonkor&amp;repository=move-sensor-ble-ota&amp;category=integration" class="ha-nav"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open the repository in Marketplace"></a>
+    <a href="/_my_redirect/hacs_repository?owner=daimonkor&amp;repository=move-sensor-ble&amp;category=integration" class="ha-nav"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open the repository in Marketplace"></a>
     <a href="/_my_redirect/config_flow_start?domain=move_sensor_ble_ota" class="ha-nav"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add integration"></a>
   </div>
   <div class="grid g2">

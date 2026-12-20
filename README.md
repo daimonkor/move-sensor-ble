@@ -1,10 +1,10 @@
 # Move Sensor BLE
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
-[![Release](https://img.shields.io/github/v/release/daimonkor/move-sensor-ble-ota)](https://github.com/daimonkor/move-sensor-ble-ota/releases)
-[![Docs](https://img.shields.io/badge/docs-RU%20%7C%20UK%20%7C%20EN-4F46E5.svg)](https://daimonkor.github.io/move-sensor-ble-ota/)
+[![Release](https://img.shields.io/github/v/release/daimonkor/move-sensor-ble)](https://github.com/daimonkor/move-sensor-ble/releases)
+[![Docs](https://img.shields.io/badge/docs-RU%20%7C%20UK%20%7C%20EN-4F46E5.svg)](https://daimonkor.github.io/move-sensor-ble/)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=daimonkor&repository=move-sensor-ble-ota&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=daimonkor&repository=move-sensor-ble&category=integration)
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=move_sensor_ble_ota)
 
 **English** · [Русский](#русский)
@@ -17,15 +17,15 @@ own cards, and Repairs notifications for a low or empty battery and a silent sen
 
 ## 📖 Documentation
 
-**[daimonkor.github.io/move-sensor-ble-ota](https://daimonkor.github.io/move-sensor-ble-ota/index.en.html)** —
+**[daimonkor.github.io/move-sensor-ble](https://daimonkor.github.io/move-sensor-ble/index.en.html)** —
 quick start (from parts to motion in HA), install, setup, firmware, sensor settings, entities, API, BLE protocol,
-troubleshooting. English · [Русский](https://daimonkor.github.io/move-sensor-ble-ota/?lang=ru) · [Українська](https://daimonkor.github.io/move-sensor-ble-ota/index.uk.html).
+troubleshooting. English · [Русский](https://daimonkor.github.io/move-sensor-ble/?lang=ru) · [Українська](https://daimonkor.github.io/move-sensor-ble/index.uk.html).
 The same pages open inside Home Assistant: integration page → **Documentation** (in the HA user's language).
 
 ## Install
 
 The buttons above → **Marketplace** (HA 2026.11+) or HACS → **Download** → restart → **Add integration** → pick the sensor.
-Manually: Settings → Marketplace → **Add from link** → `https://github.com/daimonkor/move-sensor-ble-ota`, type *Integration*.
+Manually: Settings → Marketplace → **Add from link** → `https://github.com/daimonkor/move-sensor-ble`, type *Integration*.
 The BTHome integration is not needed — the sensor is found by its BLE advertising.
 Updates come as GitHub releases under **Settings → Updates**.
 
@@ -56,10 +56,10 @@ Wi-Fi, прошивка по Bluetooth через прокси ESPHome (или �
 Advanced на стандартных карточках Home Assistant и уведомления в «Ремонте» о севшей батарее и пропавшем датчике. Wi-Fi датчику
 в обычной работе не нужен.
 
-**📖 Документация: [daimonkor.github.io/move-sensor-ble-ota](https://daimonkor.github.io/move-sensor-ble-ota/?lang=ru)** —
+**📖 Документация: [daimonkor.github.io/move-sensor-ble](https://daimonkor.github.io/move-sensor-ble/?lang=ru)** —
 быстрый старт (от деталей до движения в HA), установка, настройка, прошивка, настройки датчика, сущности, API, протокол,
 диагностика. Те же страницы — внутри Home Assistant: страница интеграции → **Документация** (на языке пользователя HA).
-Українською: [daimonkor.github.io/move-sensor-ble-ota/index.uk.html](https://daimonkor.github.io/move-sensor-ble-ota/index.uk.html).
+Українською: [daimonkor.github.io/move-sensor-ble/index.uk.html](https://daimonkor.github.io/move-sensor-ble/index.uk.html).
 
 **Установка**: кнопки вверху → **Marketplace** (HA 2026.11+) или HACS → **Скачать** → перезапуск → **Добавить интеграцию** →
 выбрать датчик. Интеграция BTHome не нужна. Обновления — GitHub-релизы, приходят в **Настройки → Обновления**. Видео — выше.

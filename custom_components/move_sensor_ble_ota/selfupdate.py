@@ -31,11 +31,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .const import DOMAIN, REPO, find_marketplace_repo
 
 _LOGGER = logging.getLogger(__name__)
 
-REPO = "daimonkor/move-sensor-ble-ota"
 CHECK_EVERY = timedelta(hours=1)
 FIRST_CHECK_S = 120
 _FLAG = f"{DOMAIN}_selfupdate"
@@ -59,7 +58,7 @@ def update_entity_id(hass: HomeAssistant) -> str | None:
         return own
     try:
         entries = hass.config_entries.async_loaded_entries("marketplace")
-        repo = entries[0].runtime_data.repositories.get_by_full_name(REPO) if entries else None
+        repo = find_marketplace_repo(entries[0].runtime_data.repositories) if entries else None
         if repo is not None:
             return er.async_get(hass).async_get_entity_id("update", "marketplace", str(repo.data.id))
     except Exception:  # noqa: BLE001
@@ -226,7 +225,7 @@ async def _async_refresh(hass: HomeAssistant, tag: str, installed: str) -> None:
     if not entries:
         return
     mp = entries[0].runtime_data
-    repo = mp.repositories.get_by_full_name(REPO)
+    repo = find_marketplace_repo(mp.repositories)
     if repo is None:
         return
     known = getattr(repo.data, "last_version", None)

@@ -189,7 +189,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
         <span class="badge"><svg class="i"><use href="#i-bt"/></svg>BLE · BTHome</span>
         <span class="badge"><svg class="i"><use href="#i-chip"/></svg>XIAO ESP32-C3 · ESPHome</span>
         <span class="badge"><svg class="i"><use href="#i-box"/></svg>Home Assistant 2026.3+</span>
-        <a class="badge" href="https://github.com/daimonkor/move-sensor-ble-ota" target="_blank" rel="noopener"><svg class="i"><use href="#i-github"/></svg>GitHub</a>
+        <a class="badge" href="https://github.com/daimonkor/move-sensor-ble" target="_blank" rel="noopener"><svg class="i"><use href="#i-github"/></svg>GitHub</a>
       </div>
       <div class="lang"><a href="index.html?lang=ru" class="on" data-lang="ru">RU</a><a href="index.uk.html" data-lang="uk">UK</a><a href="index.en.html" data-lang="en">EN</a></div>
     </div>
@@ -219,10 +219,10 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
   <h2><span class="ic bg-green"><svg class="i"><use href="#i-chip"/></svg></span>Быстрый старт</h2>
   <p class="lead">От деталей на столе до движения в Home Assistant. Нужны Home Assistant с аддоном <b>ESPHome Builder</b>,
     интеграция <b>Bluetooth</b> и <b>Bluetooth-прокси ESPHome</b> рядом с датчиком. Файлы — в
-    <a href="https://github.com/daimonkor/move-sensor-ble-ota" target="_blank" rel="noopener">репозитории на GitHub</a>.</p>
+    <a href="https://github.com/daimonkor/move-sensor-ble" target="_blank" rel="noopener">репозитории на GitHub</a>.</p>
   <ol class="steps">
     <li><b>Спаять</b> XIAO ESP32-C3, PIR SR602, SHT41 и LiPo по шапке
-      <a href="https://github.com/daimonkor/move-sensor-ble-ota/blob/main/esphome/move_sensor_ble/base.yaml" target="_blank" rel="noopener"><code>esphome/move_sensor_ble/base.yaml</code></a>
+      <a href="https://github.com/daimonkor/move-sensor-ble/blob/main/esphome/move_sensor_ble/base.yaml" target="_blank" rel="noopener"><code>esphome/move_sensor_ble/base.yaml</code></a>
       (пины, делитель, LED, сервисный переключатель).</li>
     <li><b>Скопировать прошивку</b> в Home Assistant: всё из <code>esphome/</code> репозитория → <code>/config/esphome/</code>.</li>
     <li><b>Секреты</b>: <code>secrets.example.yaml</code> → <code>/config/esphome/secrets.yaml</code> (или дописать строки в свой) и заполнить
@@ -273,7 +273,7 @@ a.badge{color:inherit;text-decoration:none}a.badge:hover{filter:brightness(1.15)
     рядом с датчиком (<code>bluetooth_proxy:</code> на ESP32 — активные подключения включены по умолчанию).
     На датчике — прошивка с <code>ble_ota:</code> в блоке <code>bthome:</code>.</p>
   <div class="mylinks">
-    <a href="/_my_redirect/hacs_repository?owner=daimonkor&amp;repository=move-sensor-ble-ota&amp;category=integration" class="ha-nav"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Открыть репозиторий в Marketplace"></a>
+    <a href="/_my_redirect/hacs_repository?owner=daimonkor&amp;repository=move-sensor-ble&amp;category=integration" class="ha-nav"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Открыть репозиторий в Marketplace"></a>
     <a href="/_my_redirect/config_flow_start?domain=move_sensor_ble_ota" class="ha-nav"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Добавить интеграцию"></a>
   </div>
   <div class="grid g2">
