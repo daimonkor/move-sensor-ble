@@ -14,7 +14,7 @@ const I18N = {
     "Elapsed": "Прошло", "Left": "Осталось", "Volts": "Вольтаж", "Elapsed {t}": "Прошло {t}", "Left {t}": "Осталось {t}", "{d} d": "{d} д",
     "Time on battery since the last charge and the forecast until empty": "Время от батареи с последней зарядки и прогноз до разряда",
     "On battery {t}": "От батареи {t}", "On the charger {t}": "На зарядке {t}",
-    "{d} d {h} h": "{d} д {h} ч", "{h} h {m} min": "{h} ч {m} мин", "{m} min": "{m} мин",
+    "{d} d {h} h": "{d} д {h} ч", "{h} h": "{h} ч", "{h} h {m} min": "{h} ч {m} мин", "{m} min": "{m} мин",
     "Since {when}, it was at {p} %. Used {u} %.": "С {when}, тогда было {p} %. Израсходовано {u} %.",
     "Since {when}.": "С {when}.",
     "The exact charge time is unknown: counting from when the integration saw a charged battery.": "Точное время зарядки неизвестно: отсчёт с момента, когда интеграция увидела заряженную батарею.",
@@ -98,7 +98,7 @@ const I18N = {
     "Elapsed": "Минуло", "Left": "Лишилось", "Volts": "Напруга", "Elapsed {t}": "Минуло {t}", "Left {t}": "Залишилось {t}", "{d} d": "{d} д",
     "Time on battery since the last charge and the forecast until empty": "Час від батареї з останнього заряджання і прогноз до розряду",
     "On battery {t}": "Від батареї {t}", "On the charger {t}": "На зарядці {t}",
-    "{d} d {h} h": "{d} д {h} год", "{h} h {m} min": "{h} год {m} хв", "{m} min": "{m} хв",
+    "{d} d {h} h": "{d} д {h} год", "{h} h": "{h} год", "{h} h {m} min": "{h} год {m} хв", "{m} min": "{m} хв",
     "Since {when}, it was at {p} %. Used {u} %.": "З {when}, тоді було {p} %. Витрачено {u} %.",
     "Since {when}.": "З {when}.",
     "The exact charge time is unknown: counting from when the integration saw a charged battery.": "Точний час заряджання невідомий: відлік із моменту, коли інтеграція побачила заряджену батарею.",
@@ -359,15 +359,20 @@ class MoveSensorBlePanel extends HTMLElement {
     return d ? tr("{d} d {h} h", { d, h: h % 24 }) : h ? tr("{h} h {m} min", { h, m: m % 60 }) : tr("{m} min", { m });
   }
 
+  _durShort(sec) {
+    const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return d ? tr("{d} d", { d }) : h ? tr("{h} h", { h }) : tr("{m} min", { m });
+  }
+
   // v1.34.1: two plain lines — how long since the charger and how long is left (Battery days left)
   _obLines(short) {
     const ob = this._onBattery();
     if (!ob || ob.charging) return [];
-    // phone tile: whole days only, so both fit in one line
-    const el = short && ob.sec >= 86400 ? tr("{d} d", { d: Math.floor(ob.sec / 86400) }) : this._dur(ob.sec);
-    const lines = [tr("Elapsed {t}", { t: el })];   // short; «approximate» is explained in the window
+    // phone tile: one unit only (2 d / 17 h / 40 min), so both parts fit in one line (v1.35.14)
+    const dur = (sec) => short ? this._durShort(sec) : this._dur(sec);
+    const lines = [tr("Elapsed {t}", { t: dur(ob.sec) })];   // short; «approximate» is explained in the window
     const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-    if (!isNaN(d)) lines.push(tr("Left {t}", { t: d >= 3 ? tr("{d} d", { d: Math.round(d) }) : this._dur(d * 86400) }));
+    if (!isNaN(d)) lines.push(tr("Left {t}", { t: d >= 3 ? tr("{d} d", { d: Math.round(d) }) : dur(d * 86400) }));
     return lines;
   }
 
@@ -1447,6 +1452,7 @@ const STYLE = `
          pointer-events: none; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; }
   .obt > div { overflow: hidden; text-overflow: ellipsis; }
   .obt > div + div::before { content: "· "; }
+  .obt > div:first-child { flex: none; }
   .obt > div { color: var(--primary-text-color); font-weight: 500; }   /* both parts alike (v1.34.6) */
   .obt [hidden], .obt[hidden] { display: none; }
   .obt.narrow { inset-inline: 4px 4px; justify-content: center; gap: 4px; font-size: 11px; line-height: 14px; }
@@ -1536,8 +1542,10 @@ const STYLE = `
     .secgrid > .wide { margin: 0 calc(-1 * var(--ha-space-2, 8px)); }
     .secgrid > .report { font-size: 14px; }
     .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ha-space-2, 8px); }
-    .tab { flex: 1 1 0; padding: 0 var(--ha-space-2, 8px); }
-    .tabs { padding: 0; }
+    /* v1.35.14: each tab keeps its label on one line («О дополнении» wrapped); swipe if they still don't fit */
+    .tab { flex: 1 0 auto; padding: 0 var(--ha-space-2, 8px); white-space: nowrap; }
+    .tabs { padding: 0; gap: 0; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
     .content { padding: var(--ha-space-3, 12px); }
     .scrim { align-items: flex-end; padding: 0; }
     .sheet { max-width: none; max-height: 90%; border-radius: var(--ha-dialog-border-radius, 28px) var(--ha-dialog-border-radius, 28px) 0 0; }
