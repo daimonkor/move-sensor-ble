@@ -992,8 +992,14 @@ class MoveSensorBlePanel extends HTMLElement {
     }
     if (this._obSheet && this._obSheet.isConnected) {
       const title = this._obSheet.querySelector(".obtitle"), sub = this._obSheet.querySelector(".attsub");
-      const t = this._obText(false), n = this._obNote();
-      if (title && title.textContent !== t) title.textContent = t;
+      const n = this._obNote();
+      if (this._obVals) {
+        // v1.35.17: the pills carry only the time: the labels above the icons say «Прошло» / «Осталось»
+        const v = this._obVals, ob = this._onBattery(), dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
+        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = isNaN(d) ? "—" : this._dur(d * 86400);
+        if (v.el.textContent !== el) v.el.textContent = el;
+        if (v.lf.textContent !== lf) v.lf.textContent = lf;
+      }
       if (sub.textContent !== n) sub.textContent = n;
     }
   }
@@ -1373,16 +1379,36 @@ class MoveSensorBlePanel extends HTMLElement {
     body.appendChild(this._card({ type: "history-graph", hours_to_show: 24, entities: [{ entity: id, name: tr(sh.title) }] }));
     // v1.34.4: one word per column — four columns fit a phone without «Осталось …»
     const SHEET_SHORT = { battery_days_left: "Left", voltage: "Volts" };
-    const ents = sh.info.filter((k) => this._id(k)).map((k) => {
+    // v1.35.17: on battery the full «Осталось …» line is printed under the row; the glance cell would show the sensor's whole days («0 д.»)
+    const obRow = obOn && !this._charging();
+    const ents = sh.info.filter((k) => this._id(k) && !(obRow && k === "battery_days_left")).map((k) => {
       const n = SHEET_SHORT[k] || SHORT[k];
       return { entity: this._id(k), name: n ? tr(n) : this._name(this._id(k)) };
     });
     // off the charger: «Elapsed» goes first in the same row as «Days left» (total time, not «… ago»)
     if (obOn && !this._charging()) ents.unshift({ entity: this._id("on_battery_since"), name: tr("Elapsed"), time_format: "total" });
-    if (ents.length) body.appendChild(this._card({ type: "glance", show_name: true, show_state: true, entities: ents }));
-    if (obOn && !this._charging()) {
+    if (obRow) {
+      // v1.35.17: on battery, «Elapsed» and «Left» are pills under their icons (full time, never the sensor's whole days)
+      const rem = this._st("battery_remaining"), vol = this._st("voltage");
+      const pEl = this._el("span", { class: "obpill" }), pLf = this._el("span", { class: "obpill" });
+      const vRem = this._el("div", { class: "obv", text: rem ? `${rem.state} ${rem.attributes.unit_of_measurement || ""}`.trim() : "—" });
+      const vVol = this._el("div", { class: "obv", text: vol ? `${vol.state} ${vol.attributes.unit_of_measurement || ""}`.trim() : "—" });
+      this._obVals = { el: pEl, lf: pLf, rem: vRem, vol: vVol };
+      const cell = (icon, label, val) => this._el("div", { class: "obcell" }, [this._el("div", { class: "obcl", text: label }), this._el("ha-icon", { icon }), val]);
+      body.appendChild(this._el("div", { class: "obgrid" }, [
+        cell("mdi:battery-clock", tr("Elapsed"), pEl),
+        cell("mdi:battery-clock-outline", tr("Left"), pLf),
+        cell("mdi:battery-heart-variant", tr("Remaining"), vRem),
+        cell("mdi:sine-wave", tr("Voltage"), vVol),
+      ]));
       this._obSheet = this._el("p", { class: "note obnote", role: "status" }, [this._el("span", { class: "attsub" })]);
       body.appendChild(this._obSheet);
+    } else {
+      if (ents.length) body.appendChild(this._card({ type: "glance", show_name: true, show_state: true, entities: ents }));
+      if (obOn && !this._charging()) {
+        this._obSheet = this._el("p", { class: "note obnote", role: "status" }, [this._el("span", { class: "attsub" })]);
+        body.appendChild(this._obSheet);
+      }
     }
     body.appendChild(this._el("h3", { text: tr("Settings") }));
     for (const k of sh.settings) { const el = this._setEl(k); if (el) body.appendChild(el); }
@@ -1494,7 +1520,14 @@ const STYLE = `
   .obt ha-icon { --mdc-icon-size: 16px; }
   .obsheet { display: flex; gap: var(--ha-space-3, 12px); align-items: flex-start; font-size: 14px; }
   .obsheet ha-icon { color: var(--secondary-text-color); flex: none; }
-  .obtitle { font-weight: 500; }
+  .obtitle { font-weight: 500; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .obgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; padding: 12px 6px; margin: 12px 0 4px; border: 1px solid var(--divider-color, #3333); border-radius: 12px; }
+  .obcell { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+  .obcl { color: var(--secondary-text-color); font-size: 13px; }
+  .obcell ha-icon { color: var(--state-icon-color, var(--paper-item-icon-color, #3d7bd9)); }
+  .obv { font-size: 14px; }
+  .obgrid .obpill { font-size: 12px; padding: 0; background: none; white-space: normal; }
+  .obpill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--secondary-background-color, rgba(127,127,127,.18)); font-size: 13px; line-height: 1.35; }
   .obnote { margin-top: calc(-1 * var(--ha-space-2, 8px)); text-align: center; }
   .chgnote { margin: 0; color: var(--success-color, #43a047); font-size: 13px; }
   .attention[hidden] { display: none; }
