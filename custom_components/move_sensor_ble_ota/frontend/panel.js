@@ -356,23 +356,23 @@ class MoveSensorBlePanel extends HTMLElement {
 
   _dur(sec) {
     const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
-    return d ? tr("{d} d {h} h", { d, h: h % 24 }) : h ? tr("{h} h {m} min", { h, m: m % 60 }) : tr("{m} min", { m });
-  }
-
-  _durShort(sec) {
-    const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
-    return d ? tr("{d} d", { d }) : h ? tr("{h} h", { h }) : tr("{m} min", { m });
+    // v1.35.14: days, hours and minutes together (zero parts left out): «2 д 5 ч 12 мин»
+    const parts = [];
+    if (d) parts.push(tr("{d} d", { d }));
+    if (h % 24) parts.push(tr("{h} h", { h: h % 24 }));
+    if (m % 60 || !parts.length) parts.push(tr("{m} min", { m: m % 60 }));
+    return parts.join(" ");
   }
 
   // v1.34.1: two plain lines — how long since the charger and how long is left (Battery days left)
   _obLines(short) {
     const ob = this._onBattery();
     if (!ob || ob.charging) return [];
-    // phone tile: one unit only (2 d / 17 h / 40 min), so both parts fit in one line (v1.35.14)
-    const dur = (sec) => short ? this._durShort(sec) : this._dur(sec);
+    // the full time on a phone too: there the two parts stand in two lines (v1.35.14)
+    const dur = (sec) => this._dur(sec);
     const lines = [tr("Elapsed {t}", { t: dur(ob.sec) })];   // short; «approximate» is explained in the window
     const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-    if (!isNaN(d)) lines.push(tr("Left {t}", { t: d >= 3 ? tr("{d} d", { d: Math.round(d) }) : dur(d * 86400) }));
+    if (!isNaN(d)) lines.push(tr("Left {t}", { t: dur(d * 86400) }));
     return lines;
   }
 
@@ -944,9 +944,12 @@ class MoveSensorBlePanel extends HTMLElement {
       return null;
     })(tile);
     if (!feat) { if (tries < 30) setTimeout(() => this._reserveObLine(tries + 1), 100); return; }
-    if (feat.style.getPropertyValue("--feature-height") !== "22px") {
+    // v1.35.14: on a phone the two parts take two lines, so the graph starts 14 px lower still
+    const two = this._obPill && this._obPill.classList.contains("two");
+    const top = two ? "34px" : "20px";
+    if (feat.style.getPropertyValue("--feature-height") !== "22px" || feat.style.marginTop !== top) {
       feat.style.setProperty("--feature-height", "22px");
-      feat.style.marginTop = "20px";
+      feat.style.marginTop = top;
     }
   }
 
@@ -960,6 +963,14 @@ class MoveSensorBlePanel extends HTMLElement {
         if (rows[i].textContent !== t) rows[i].textContent = t;
         rows[i].hidden = !t;
       }
+      // one line if it fits (wide screen), else two; the graph below makes room in _reserveObLine
+      let two = this._narrow;
+      if (!two && !this._obPill.hidden) {
+        this._obPill.classList.remove("two");
+        two = this._obPill.scrollWidth > this._obPill.clientWidth + 1;
+      }
+      if (this._obPill.classList.contains("two") !== two) this._obPill.classList.toggle("two", two);
+      this._reserveObLine(30);
     }
     if (this._obSheet && this._obSheet.isConnected) {
       const title = this._obSheet.querySelector(".obtitle"), sub = this._obSheet.querySelector(".attsub");
@@ -1456,6 +1467,11 @@ const STYLE = `
   .obt > div { color: var(--primary-text-color); font-weight: 500; }   /* both parts alike (v1.34.6) */
   .obt [hidden], .obt[hidden] { display: none; }
   .obt.narrow { inset-inline: 4px 4px; justify-content: center; gap: 4px; font-size: 11px; line-height: 14px; }
+  /* v1.35.14: «Elapsed …» and «Left …» in two centred lines, each in full — always on a phone,
+     on a wide screen only when one line does not fit the tile */
+  .obt.two { flex-direction: column; align-items: center; gap: 0; bottom: 22px; }
+  .obt.two > div { max-width: 100%; }
+  .obt.two > div + div::before { content: none; }
   .obt ha-icon { --mdc-icon-size: 16px; }
   .obsheet { display: flex; gap: var(--ha-space-3, 12px); align-items: flex-start; font-size: 14px; }
   .obsheet ha-icon { color: var(--secondary-text-color); flex: none; }
