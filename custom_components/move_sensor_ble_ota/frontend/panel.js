@@ -1640,7 +1640,8 @@ const STYLE = `
   .iconbtn { width: 48px; height: 48px; border-radius: 24px; border: 0; background: none; color: var(--primary-text-color); cursor: pointer;
              display: flex; align-items: center; justify-content: center; flex: none; }
   .iconbtn:hover { background: var(--secondary-background-color); }
-  .sheetbody { padding: var(--toph, 72px) var(--ha-space-4, 16px) var(--ha-space-6, 24px);
+  /* v1.35.21: the body is its own stacking context, so chart tooltips (z-index) stay under the sheet header */
+  .sheetbody { position: relative; isolation: isolate; padding: var(--toph, 72px) var(--ha-space-4, 16px) var(--ha-space-6, 24px);
                scroll-padding-top: var(--toph, 72px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px);
                flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
                scrollbar-color: auto; scrollbar-width: auto; }
