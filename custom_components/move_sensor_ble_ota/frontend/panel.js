@@ -1464,8 +1464,8 @@ const STYLE = `
             transition: background-color 0.2s, box-shadow 0.2s; }
   .appbar .toolbar, .appbar .tabs { background: transparent; }
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .appbar.scrolled { background: color-mix(in srgb, var(--app-header-background-color, var(--primary-background-color)) 70%, transparent);
-                       -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    .appbar.scrolled { background: color-mix(in srgb, var(--app-header-background-color, var(--primary-background-color)) 55%, transparent);
+                       -webkit-backdrop-filter: blur(10px) saturate(1.6); backdrop-filter: blur(10px) saturate(1.6);
                        box-shadow: 0 1px 8px rgba(0, 0, 0, 0.25); }
   }
   .tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--secondary-text-color); font: inherit;
@@ -1618,8 +1618,8 @@ const STYLE = `
   .sheettop { position: absolute; top: 0; inset-inline: 0; z-index: 2; background: var(--card-background-color);
               border-bottom: 1px solid transparent; transition: background-color 0.2s, border-color 0.2s; }
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .sheettop.scrolled { background: color-mix(in srgb, var(--card-background-color) 70%, transparent);
-                         -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    .sheettop.scrolled { background: color-mix(in srgb, var(--card-background-color) 55%, transparent);
+                         -webkit-backdrop-filter: blur(10px) saturate(1.6); backdrop-filter: blur(10px) saturate(1.6);
                          border-bottom-color: var(--divider-color); }
   }
   .grip, .sheethead { flex: none; }
