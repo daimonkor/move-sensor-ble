@@ -1643,7 +1643,10 @@ const STYLE = `
   .sheetbody { padding: var(--toph, 72px) var(--ha-space-4, 16px) var(--ha-space-6, 24px);
                scroll-padding-top: var(--toph, 72px); display: flex; flex-direction: column; gap: var(--ha-space-3, 12px);
                flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-               scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)) transparent; }
+               scrollbar-color: auto; scrollbar-width: auto; }
+  @supports not selector(::-webkit-scrollbar) {
+    .sheetbody { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)) transparent; }
+  }
   .sheetbody::-webkit-scrollbar { width: 6px; }
   .sheetbody::-webkit-scrollbar-track { margin-top: var(--toph, 72px); }
   .sheetbody::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--scrollbar-thumb-color, rgba(127, 127, 127, 0.5)); }
