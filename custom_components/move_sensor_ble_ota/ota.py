@@ -345,7 +345,8 @@ def read_tx_power(esphome_dir: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-CHARGE_RISE_HOLD_S = 25 * 60     # зарядка без флага датчика: столько держим «заряжается» после последнего роста %
+CHARGE_CV_V = 4.19               # напряжение зарядника на плато CV: покой после снятия ниже (4.15-4.18)
+CHARGE_HOLD_S = 30 * 60          # «заряжается» держится столько после последнего признака зарядки (флаг датчика или рост %)
 BATTERY_EMPTY_PCT = 2          # <= 2 % — «села»: Осталось 0
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
 
@@ -875,7 +876,7 @@ class OtaManager:
         self.on_battery: dict = {}                 # {"since", "pct", "approx", "charging_since"}
         # итог прошлого цикла разряда: {"since","end","start_pct","end_pct","days"} — для прогноза, пока нет своего тренда
         self.last_cycle: dict = {}
-        self.charge_rise_ts: float = 0.0           # когда последний раз видели рост % (зарядка без флага датчика)
+        self.charge_last_ts: float = 0.0           # когда последний раз видели признак зарядки: флаг датчика или рост %
         self.last_pct = None                       # % прошлого пакета
         self._chg_eff = False                      # «на зарядке» на прошлом пакете (флаг или рост %)
         # --- авто-окно рекламы (2026-11-14): по RSSI и пропущенным климат-пакетам
@@ -1163,9 +1164,10 @@ class OtaManager:
         """v1.26: на зарядке — флаг из пакета датчика (последний принятый). Интеграция не угадывает."""
         if bool(self.charging_flag) and self.charging_supported:
             return True
-        # 2026-12-21: прошивка видит зарядку по напряжению только от 4.165 В, на токовом этапе (65 -> 97 %) флага нет.
-        # Процент у li_battery без зарядки только падает, значит рост % — зарядка: держим её ещё CHARGE_RISE_HOLD_S.
-        return bool(self.charge_rise_ts) and dt_util.utcnow().timestamp() - self.charge_rise_ts < CHARGE_RISE_HOLD_S
+        # 2026-12-21: на плато CV ток ещё течёт (~100 мА на 920 мА·ч), а прошивка флаг то снимает, то ставит; на токовом этапе
+        # флага нет вовсе. Процент у li_battery без зарядки только падает, значит рост % — тоже зарядка. Любой признак держим
+        # CHARGE_HOLD_S: «заряжено» наступает, только когда признаков нет полчаса, и не мигает с флагом.
+        return bool(self.charge_last_ts) and dt_util.utcnow().timestamp() - self.charge_last_ts < CHARGE_HOLD_S
 
     def charge_info(self) -> dict:
         """charging — идёт зарядка; charged — зарядка кончилась меньше часа назад и батарея у 100 %; empty — села."""
@@ -1201,7 +1203,9 @@ class OtaManager:
                 _LOGGER.info("%s: on the charger", self.name)
             return
         if was_charging:
-            self.on_battery = {"since": ts, "pct": pct, "approx": False}
+            # конец зарядки — момент последнего признака, а не пакет, на котором выдержка истекла
+            end = round(self.charge_last_ts) if self.charge_last_ts else ts
+            self.on_battery = {"since": min(end, ts), "pct": pct, "approx": False}
             _LOGGER.info("%s: off the charger at %s %%", self.name, pct)
             return
         if not ob.get("since"):
@@ -2346,8 +2350,11 @@ class OtaManager:
         # новый тренд начнётся с первого пакета после снятия с зарядки.
         pct = parsed.get("battery")
         if pct is not None:
-            if self.last_pct is not None and pct >= self.last_pct + 1:
-                self.charge_rise_ts = now.timestamp()
+            volt = parsed.get("voltage")
+            # признаки зарядки: рост %, флаг датчика, напряжение на уровне зарядника (CV ~4.20 В, покой после снятия 4.15-4.18)
+            if (self.last_pct is not None and pct >= self.last_pct + 1) or (self.charging_flag and self.charging_supported) \
+                    or (volt is not None and volt >= CHARGE_CV_V):
+                self.charge_last_ts = now.timestamp()
             self.last_pct = pct
         self._track_on_battery(pct, now, was_charging)
         self._chg_eff = self.charging

@@ -179,6 +179,7 @@ def _ob_mgr(charging_supported: bool = True):
         name = "t"
         on_battery: dict = {}
         last_cycle: dict = {}
+        charge_last_ts = 0.0
         batt_hist: list = []
         charging = False
         pct = None
@@ -240,6 +241,14 @@ def test_on_battery_new_firmware_rise_after_zero_starts_a_new_cycle():
     assert m.on_battery_since().timestamp() == end + 3 * 3600 and m.on_battery_info()["start_percent"] == 65
     lc = m.last_cycle
     assert lc["start_pct"] == 93 and lc["end_pct"] == 2 and lc["days"] == 22.0 and lc["end"] == end
+
+
+def test_on_battery_since_is_the_last_charge_sign_not_the_packet_that_expired_the_hold():
+    m, packet, _ = _ob_mgr()
+    packet(97, charging=True, at=1_000_000)
+    m.charge_last_ts = 1_000_600.0                              # the last sign of the charger (flag / rise)
+    packet(100, charging=False, at=1_002_400)                   # the hold expired: this packet ends the charge
+    assert m.on_battery_since().timestamp() == 1_000_600
 
 
 BUILDER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "builder.py")
