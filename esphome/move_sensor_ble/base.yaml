@@ -500,7 +500,7 @@ sensor:
             { const float bl = id(bat_low_level).state; if (!std::isnan(bl) && bl >= 1.0f && bl <= 100.0f) ms::bat_low_lvl = (int8_t) bl; }
             ms::bat_crit = id(bat).is_critical();
             if (ms::bat_crit != was_crit)
-              ESP_LOGW("bat", "critical battery %s (%.3f V rest)", ms::bat_crit ? "ON - PIR off, check every 6 h" : "OFF - recharged", id(bat).rest_voltage());
+              ESP_LOGW("bat", "critical battery %s (%.3f V rest)", ms::bat_crit ? "ON - normal wake, climate every <= 15 min" : "OFF - recharged", id(bat).rest_voltage());
             ESP_LOGI("bat", "measured %.3f V -> rest %.3f V (avg %.3f) -> %d %%%s",
                      x, v, id(bat).rest_voltage(), p, ms::bat_low ? " LOW" : "");
             id(vbat_tx).publish_state(id(bat).report_voltage());
@@ -1451,18 +1451,16 @@ script:
                 // HIGH -> будить по LOW (отпускание), LOW -> будить по HIGH (новое движение).
                 // Подтяжку на время сна IDF ставит сам по уровню (LOW-wake -> pull-up), SR602
                 // выход push-pull через R1 1 кОм, так что подтяжка его не перебивает.
-                // 1.4.0: критический разряд — PIR не будит (см. ms::bat_crit), только таймер проверки и переключатель
-                if (ms::bat_crit) {
-                  ms::pir_held = false;
-                } else {
-                  const bool pir_high = gpio_get_level((gpio_num_t) ${pir_gpio}) != 0;
-                  ms::pir_held = pir_high;
-                  if (!pir_high && ms::occupied && ms::keep_pending()) {
-                    ms::keep_start((int) id(keep_time).state);   // отпустил прямо перед сном
-                    ESP_LOGI("ms", "pir released before sleep, OFF in %d s", (int) id(keep_time).state);
-                  }
-                  esp_deep_sleep_enable_gpio_wakeup(1ULL << ${pir_gpio},
-                      pir_high ? ESP_GPIO_WAKEUP_GPIO_LOW : ESP_GPIO_WAKEUP_GPIO_HIGH);
+                // 1.10.5: PIR будит всегда, и на критическом заряде тоже (сна на 6 ч больше нет)
+                {
+                const bool pir_high = gpio_get_level((gpio_num_t) ${pir_gpio}) != 0;
+                ms::pir_held = pir_high;
+                if (!pir_high && ms::occupied && ms::keep_pending()) {
+                  ms::keep_start((int) id(keep_time).state);   // отпустил прямо перед сном
+                  ESP_LOGI("ms", "pir released before sleep, OFF in %d s", (int) id(keep_time).state);
+                }
+                esp_deep_sleep_enable_gpio_wakeup(1ULL << ${pir_gpio},
+                    pir_high ? ESP_GPIO_WAKEUP_GPIO_LOW : ESP_GPIO_WAKEUP_GPIO_HIGH);
                 }
                 // LED во сне: без удержания пин D10 не управляется и LED может светиться
                 // весь сон. Фиксируем LOW и держим до пробуждения (снимается в on_boot).
@@ -1478,9 +1476,7 @@ script:
                   const uint32_t ci = ms::climate_interval_ms(id(climate_interval).state);
                   int kind = 1;                       // до движения (и таймер климата)
                   int64_t s_ms = ci ? (int64_t) ci : -1;
-                  if (ms::bat_crit) {
-                    kind = 2; s_ms = ms::BAT_CRIT_CHECK_MS;
-                  } else if (ms::pir_held) {
+                  if (ms::pir_held) {
                     kind = 3; s_ms = ms::cap_sleep_ms(ms::HELD_SAFETY_MS, ci);
                   } else if (ms::occupied) {
                     kind = 2; s_ms = ms::remaining_ms();
@@ -1491,19 +1487,6 @@ script:
                   const int s = s_ms < 0 ? 65535 : (s_ms / 1000 > 65534 ? 65534 : (int) (s_ms / 1000));
                   id(diag_save).execute(8, kind, s);
                 }
-            # 1.4.0: критический разряд — спим BAT_CRIT_CHECK_MS (6 ч), на проверке пакет с батареей;
-            # подзарядили (покой >= 3.45 В, li_battery resume) — снова обычная работа. Будит и сервисный переключатель.
-            - if:
-                condition:
-                  lambda: "return ms::bat_crit;"
-                then:
-                  - logger.log:
-                      level: WARN
-                      format: "critical battery: sleep %u h, PIR wake off"
-                      args: ["(unsigned) (ms::BAT_CRIT_CHECK_MS / 3600000UL)"]
-                  - deep_sleep.enter:
-                      id: ds
-                      sleep_duration: !lambda "return ms::BAT_CRIT_CHECK_MS;"
             - if:
                 condition:
                   lambda: "return ms::pir_held;"

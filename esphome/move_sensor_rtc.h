@@ -116,14 +116,13 @@ static inline uint32_t tx_window_ms(uint32_t def_ms) { return (test_mode() && te
 // ---- Защита батареи (1.4.0, 2026-11-16). Без неё на разряженном LiPo датчик просыпался как обычно,
 // пока не срабатывала защита банки (~2.5-3.0 В) — глубокий разряд сокращает жизнь аккумулятора.
 //  bat_low  (<= 10 %, снимается от 15 %; 1.5.0: считает li_battery, тут копия): климат в BAT_LOW_CLIMATE_MULT раз реже, LED срабатываний не мигает.
-//  bat_crit (покой <= 3.30 В, снимается от 3.45 В — подзарядили; 1.5.0: считает li_battery, тут копия): PIR не будит, датчик спит
-//           BAT_CRIT_CHECK_MS и на проверке шлёт пакет (HA видит батарею); будит и сервисный переключатель.
+//  bat_crit (покой <= 3.30 В, снимается от 3.45 В; 1.5.0: считает li_battery, тут копия): с 1.10.5 только флаг
+//           (журнал/диагностика): сна на 6 ч нет, PIR и климат работают как при низком заряде.
 static RTC_DATA_ATTR bool bat_low = false;
 static RTC_DATA_ATTR bool bat_crit = false;
 // 1.5.0: пороги (3.30 / 3.45 В покоя) — в base.yaml, li_battery: critical / resume
 static constexpr uint32_t BAT_LOW_CLIMATE_MULT = 4;
 static constexpr float BAT_LOW_CLIMATE_MAX_MIN = 15.0f;   // 1.10.2: растянутый интервал не длиннее 15 мин (если сам не длиннее)
-static constexpr uint32_t BAT_CRIT_CHECK_MS = 6UL * 3600 * 1000;
 
 
 
