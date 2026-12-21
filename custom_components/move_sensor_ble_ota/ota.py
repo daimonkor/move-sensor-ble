@@ -345,6 +345,8 @@ def read_tx_power(esphome_dir: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
+
 class OtaError(Exception):
     """Ошибка, после которой повторять в следующее окно бессмысленно."""
 
@@ -2406,6 +2408,11 @@ class OtaManager:
         if self.charging:
             return {**info, "days_left": None, "method": "charging", "rate_pct_per_day": None,
                     "note": "на зарядке — прогноз после снятия с зарядки"}
+        since = self.on_battery.get("since")
+        if since and dt_util.utcnow().timestamp() - since < AFTER_CHARGE_HIDE_S:
+            # час после зарядки: напряжение ещё оседает, % держится у 100 — прогноз был бы завышен
+            return {**info, "days_left": None, "method": "after_charge", "rate_pct_per_day": None,
+                    "note": "после зарядки — прогноз через час"}
         if len(h) < 6:
             return fallback("собираю данные", {"rate_pct_per_day": None})
         t0 = h[0][0]
