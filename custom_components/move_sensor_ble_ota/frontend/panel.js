@@ -398,7 +398,7 @@ class MoveSensorBlePanel extends HTMLElement {
   // v1.34.1: two plain lines — how long since the charger and how long is left (Battery days left)
   _obLines(short) {
     const ob = this._onBattery();
-    if (!ob) return [];
+    if (!ob || ob.charging) return [];   // v1.35.26: nothing to count on the charger — the «Charging» badge is enough
     // the full time on a phone too: there the two parts stand in two lines (v1.35.14)
     const dur = (sec) => this._dur(sec);
     // v1.35.24: on the charger «Elapsed» is 0 and «Left» is a dash; the column never disappears
@@ -1038,7 +1038,7 @@ class MoveSensorBlePanel extends HTMLElement {
       if (this._obVals) {
         // v1.35.17: the pills carry only the time: the labels above the icons say «Прошло» / «Осталось»
         const v = this._obVals, ob = this._onBattery(), dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-        const el = ob ? this._dur(ob.charging ? 0 : ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : this._dur(d * 86400);
+        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : this._dur(d * 86400);
         if (v.el.textContent !== el) v.el.textContent = el;
         if (v.lf.textContent !== lf) v.lf.textContent = lf;
         const rs = this._st("battery_remaining");
