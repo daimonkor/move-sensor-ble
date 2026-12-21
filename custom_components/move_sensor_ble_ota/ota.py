@@ -346,6 +346,7 @@ def read_tx_power(esphome_dir: str) -> int | None:
 
 
 CHARGE_RISE_HOLD_S = 25 * 60     # зарядка без флага датчика: столько держим «заряжается» после последнего роста %
+BATTERY_EMPTY_PCT = 2          # <= 2 % — «села»: Осталось 0
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
 
 class OtaError(Exception):
@@ -1167,7 +1168,14 @@ class OtaManager:
         return bool(self.charge_rise_ts) and dt_util.utcnow().timestamp() - self.charge_rise_ts < CHARGE_RISE_HOLD_S
 
     def charge_info(self) -> dict:
-        return {"charging": self.charging}
+        """charging — идёт зарядка; charged — зарядка кончилась меньше часа назад и батарея у 100 %; empty — села."""
+        pct = self.data_value("battery")
+        ob = self.on_battery
+        charged = False
+        if not self.charging and ob.get("since") and ob.get("approx") is False and pct is not None and pct >= 95:
+            charged = dt_util.utcnow().timestamp() - ob["since"] < AFTER_CHARGE_HIDE_S
+        return {"charging": self.charging, "charged": charged,
+                "empty": pct is not None and pct <= BATTERY_EMPTY_PCT and not self.charging}
 
     def _close_cycle(self, end_ts: float | None, end_pct) -> None:
         """Цикл разряда закончился (зарядка или подъём % после ~0): запомнить итог — «27 нояб. 93 % → 0 % за N сут»."""
@@ -2421,6 +2429,10 @@ class OtaManager:
         if self.charging:
             return {**info, "days_left": None, "method": "charging", "rate_pct_per_day": None,
                     "note": "на зарядке — прогноз после снятия с зарядки"}
+        pct_now = self.data_value("battery")
+        if pct_now is not None and pct_now <= BATTERY_EMPTY_PCT:
+            return {**info, "days_left": 0.0, "method": "empty", "rate_pct_per_day": None,
+                    "note": "батарея села"}
         since = self.on_battery.get("since")
         if since and dt_util.utcnow().timestamp() - since < AFTER_CHARGE_HIDE_S:
             # час после зарядки: напряжение ещё оседает, % держится у 100 — прогноз был бы завышен

@@ -26,7 +26,7 @@ const I18N = {
     "Waiting for the sensor…": "Ждём датчик…", "Blinking · {n} s": "Мигает · {n} с", "Failed, try again": "Не вышло, ещё раз",
     "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Connection": "Связь", "Wi-Fi (service mode)": "Wi-Fi (сервисный режим)",
     "Calibration": "Калибровка", "Diagnostics": "Диагностика",
-    "Days left": "Осталось дней", "Remaining": "Остаток", "Voltage": "Напряжение", "Charging": "Заряжается",
+    "Days left": "Осталось дней", "Remaining": "Остаток", "Voltage": "Напряжение", "Charging": "Заряжается", "Charged": "Заряжено", "Charged. Days left comes back in an hour.": "Заряжено. Прогноз «Осталось» вернётся через час.",
     "On the charger. Days left comes back once it is unplugged.": "На зарядке. Прогноз «Осталось дней» вернётся после снятия с зарядки.", "Last motion": "Последнее движение",
     "PIR stuck": "PIR завис", "Reset Wi-Fi": "Сброс Wi-Fi",
     "Blink LED": "Мигнуть LED", "Read": "Прочитать", "Reset": "Сбросить", "Press": "Нажать",
@@ -110,7 +110,7 @@ const I18N = {
     "Waiting for the sensor…": "Чекаємо датчик…", "Blinking · {n} s": "Блимає · {n} с", "Failed, try again": "Не вийшло, ще раз",
     "Firmware": "Прошивка", "Bluetooth": "Bluetooth", "Connection": "Зв'язок", "Wi-Fi (service mode)": "Wi-Fi (сервісний режим)",
     "Calibration": "Калібрування", "Diagnostics": "Діагностика",
-    "Days left": "Залишилось днів", "Remaining": "Залишок", "Voltage": "Напруга", "Charging": "Заряджається",
+    "Days left": "Залишилось днів", "Remaining": "Залишок", "Voltage": "Напруга", "Charging": "Заряджається", "Charged": "Заряджено", "Charged. Days left comes back in an hour.": "Заряджено. Прогноз «Залишилось» повернеться за годину.",
     "On the charger. Days left comes back once it is unplugged.": "На зарядці. Прогноз «Залишилось днів» повернеться після зняття з зарядки.", "Last motion": "Останній рух",
     "PIR stuck": "PIR завис", "Reset Wi-Fi": "Скидання Wi-Fi",
     "Blink LED": "Блимнути LED", "Read": "Прочитати", "Reset": "Скинути", "Press": "Натиснути",
@@ -363,6 +363,12 @@ class MoveSensorBlePanel extends HTMLElement {
     return !!(b && b.attributes && b.attributes.charging === true);
   }
 
+  // v1.35.24: the charge ended less than an hour ago and the battery sits near 100 %
+  _charged() {
+    const b = this._st("battery");
+    return !!(b && b.attributes && b.attributes.charged === true);
+  }
+
   // v1.34: how long the sensor has run on battery since it came off the charger (or how long it has charged)
   _onBattery() {
     const st = this._st("on_battery_since");
@@ -388,12 +394,13 @@ class MoveSensorBlePanel extends HTMLElement {
   // v1.34.1: two plain lines — how long since the charger and how long is left (Battery days left)
   _obLines(short) {
     const ob = this._onBattery();
-    if (!ob || ob.charging) return [];
+    if (!ob) return [];
     // the full time on a phone too: there the two parts stand in two lines (v1.35.14)
     const dur = (sec) => this._dur(sec);
-    const lines = [tr("Elapsed {t}", { t: dur(ob.sec) })];   // short; «approximate» is explained in the window
+    // v1.35.24: on the charger «Elapsed» is 0 and «Left» is a dash; the column never disappears
+    const lines = [tr("Elapsed {t}", { t: ob.charging ? dur(0) : dur(ob.sec) })];   // short; «approximate» is explained in the window
     const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-    if (!isNaN(d)) lines.push(tr("Left {t}", { t: dur(d * 86400) }));
+    lines.push(tr("Left {t}", { t: ob.charging || isNaN(d) ? "—" : dur(d * 86400) }));
     return lines;
   }
 
@@ -688,16 +695,19 @@ class MoveSensorBlePanel extends HTMLElement {
       if (key === "motion") cfg.state_content = this._narrow ? "state" : ["state", "last_changed"];
       else cfg.features = [{ type: "trend-graph", hours_to_show: 24 }];
       const chg = key === "bat" && this._charging();
+      const chd = key === "bat" && !chg && this._charged();
       if (chg) { cfg.icon = "mdi:battery-charging"; cfg.color = "green"; }
+      if (chd) { cfg.icon = "mdi:battery-check"; cfg.color = "green"; }
       const wrap = this._el("div", { class: "tilewrap" });
       const tile = this._card(cfg);
       if (cfg.features) this._edgeToEdge(tile);
       wrap.appendChild(tile);
-      if (chg) {
+      if (chg || chd) {
         wrap.appendChild(this._el("div", { class: "chg" + (this._narrow ? " narrow" : ""), role: "status",
-          title: tr("On the charger. Days left comes back once it is unplugged.") },
-          [this._el("ha-icon", { icon: "mdi:lightning-bolt" }), this._narrow ? null : this._el("span", { text: tr("Charging") })]));
-      } else if (key === "bat" && this._onBattery()) {
+          title: tr(chg ? "On the charger. Days left comes back once it is unplugged." : "Charged. Days left comes back in an hour.") },
+          [this._el("ha-icon", { icon: chg ? "mdi:lightning-bolt" : "mdi:check" }), this._narrow ? null : this._el("span", { text: tr(chg ? "Charging" : "Charged") })]));
+      }
+      if (key === "bat" && this._onBattery()) {
         // v1.34: how long on battery since the last charge; the text moves on in _fillSince
         this._obPill = this._el("div", { class: "obt" + (this._narrow ? " narrow" : ""), role: "status",
           title: tr("Time on battery since the last charge and the forecast until empty") },
@@ -1021,7 +1031,7 @@ class MoveSensorBlePanel extends HTMLElement {
       if (this._obVals) {
         // v1.35.17: the pills carry only the time: the labels above the icons say «Прошло» / «Осталось»
         const v = this._obVals, ob = this._onBattery(), dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = isNaN(d) ? "—" : this._dur(d * 86400);
+        const el = ob ? this._dur(ob.charging ? 0 : ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : this._dur(d * 86400);
         if (v.el.textContent !== el) v.el.textContent = el;
         if (v.lf.textContent !== lf) v.lf.textContent = lf;
       }
@@ -1408,17 +1418,11 @@ class MoveSensorBlePanel extends HTMLElement {
     // v1.34.1: on the charger — how long it has charged, above the graph
     const obOn = this._sheet === "bat" && this._onBattery();
     this._obSheet = null;
-    if (obOn && this._charging()) {
-      this._obSheet = this._el("div", { class: "obsheet", role: "status" }, [
-        this._el("ha-icon", { icon: "mdi:battery-charging" }),
-        this._el("div", {}, [this._el("div", { class: "obtitle" }), this._el("div", { class: "attsub" })])]);
-      body.appendChild(this._obSheet);
-    }
     body.appendChild(this._card({ type: "history-graph", hours_to_show: 24, entities: [{ entity: id, name: tr(sh.title) }] }));
     // v1.34.4: one word per column — four columns fit a phone without «Осталось …»
     const SHEET_SHORT = { battery_days_left: "Left", voltage: "Volts" };
     // v1.35.17: on battery the full «Осталось …» line is printed under the row; the glance cell would show the sensor's whole days («0 д.»)
-    const obRow = obOn && !this._charging();
+    const obRow = !!obOn;   // v1.35.24: the four columns stay on the charger too (Elapsed 0, Left —)
     const ents = sh.info.filter((k) => this._id(k) && !(obRow && k === "battery_days_left")).map((k) => {
       const n = SHEET_SHORT[k] || SHORT[k];
       return { entity: this._id(k), name: n ? tr(n) : this._name(this._id(k)) };
