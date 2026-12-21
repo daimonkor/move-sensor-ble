@@ -172,12 +172,13 @@ def _ob_mgr(charging_supported: bool = True):
     dt_util = types.SimpleNamespace(
         utc_from_timestamp=lambda ts: _dt.datetime.fromtimestamp(ts, _dt.timezone.utc),
         utcnow=lambda: _dt.datetime.fromtimestamp(clock["now"], _dt.timezone.utc))
-    ns = _class_methods(OTA, "OtaManager", {"_track_on_battery", "on_battery_info", "on_battery_since"},
+    ns = _class_methods(OTA, "OtaManager", {"_track_on_battery", "_close_cycle", "on_battery_info", "on_battery_since"},
                         {"dt_util": dt_util, "_LOGGER": logging.getLogger("t"), "datetime": _dt.datetime})
 
     class M:
         name = "t"
         on_battery: dict = {}
+        last_cycle: dict = {}
         batt_hist: list = []
         charging = False
         pct = None
@@ -186,7 +187,7 @@ def _ob_mgr(charging_supported: bool = True):
             return self.pct
 
     M.charging_supported = charging_supported
-    for k in ("_track_on_battery", "on_battery_info", "on_battery_since"):
+    for k in ("_track_on_battery", "_close_cycle", "on_battery_info", "on_battery_since"):
         setattr(M, k, ns[k])
     m = M()
     m.on_battery, m.batt_hist = {}, []
@@ -227,6 +228,18 @@ def test_on_battery_old_firmware_counts_a_rise_as_charge():
     assert m.on_battery_since().timestamp() == 1_020_000 and m.on_battery_info()["start_percent"] == 95
     packet(97, at=1_030_000)                                    # noise of a few % does not reset
     assert m.on_battery_since().timestamp() == 1_020_000
+
+
+def test_on_battery_new_firmware_rise_after_zero_starts_a_new_cycle():
+    # 2026-12-21: the sensor died at ~0 %, woke up charged without the «charging» bit — the old counter must not go on
+    m, packet, _ = _ob_mgr(charging_supported=True)
+    packet(93, at=1_000_000)
+    packet(2, at=1_000_000 + 22 * 86400)
+    end = 1_000_000 + 22 * 86400
+    packet(65, at=end + 3 * 3600)                               # +63 % without the bit
+    assert m.on_battery_since().timestamp() == end + 3 * 3600 and m.on_battery_info()["start_percent"] == 65
+    lc = m.last_cycle
+    assert lc["start_pct"] == 93 and lc["end_pct"] == 2 and lc["days"] == 22.0 and lc["end"] == end
 
 
 BUILDER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "builder.py")

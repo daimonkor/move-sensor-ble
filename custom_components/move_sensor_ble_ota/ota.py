@@ -869,6 +869,8 @@ class OtaManager:
         # v1.34: работа от батареи с последней зарядки: когда сняли с зарядки и сколько было %;
         # на зарядке — когда поставили. approx — момент угадан (рост % без флага, первый запуск)
         self.on_battery: dict = {}                 # {"since", "pct", "approx", "charging_since"}
+        # итог прошлого цикла разряда: {"since","end","start_pct","end_pct","days"} — для прогноза, пока нет своего тренда
+        self.last_cycle: dict = {}
         # --- авто-окно рекламы (2026-11-14): по RSSI и пропущенным климат-пакетам
         self.auto_window: bool = True
         self.rssi_hist: list[int] = []            # RSSI последних пакетов (новый packet id)
@@ -965,6 +967,7 @@ class OtaManager:
         if not self.on_battery and self.batt_hist and not self.charging_flag:
             # обновление с версии без счётчика: история % идёт с последней зарядки — её начало и берём
             self.on_battery = {"since": round(self.batt_hist[0][0]), "pct": self.batt_hist[0][1], "approx": True}
+        self.last_cycle = data.get("last_cycle") if isinstance(data.get("last_cycle"), dict) else {}
         aw = data.get("auto_window") or {}
         self.auto_window = aw.get("on", True)
         self.rssi_hist = aw.get("rssi") or []
@@ -1041,6 +1044,7 @@ class OtaManager:
                 "motion_count": self.motion_count,
                 "charging": self.charging_flag,
                 "on_battery": self.on_battery,
+                "last_cycle": self.last_cycle,
                 "auto_window": {
                     "on": self.auto_window,
                     "rssi": self.rssi_hist,
@@ -1155,6 +1159,17 @@ class OtaManager:
     def charge_info(self) -> dict:
         return {"charging": self.charging}
 
+    def _close_cycle(self, end_ts: float | None, end_pct) -> None:
+        """Цикл разряда закончился (зарядка или подъём % после ~0): запомнить итог — «27 нояб. 93 % → 0 % за N сут»."""
+        ob = self.on_battery
+        since, sp = ob.get("since"), ob.get("pct")
+        if not since or sp is None or end_ts is None or end_pct is None or end_ts <= since:
+            return
+        days = (end_ts - since) / 86400
+        if days >= 1.0 and sp - end_pct >= 5:
+            self.last_cycle = {"since": since, "end": round(end_ts), "start_pct": sp, "end_pct": end_pct,
+                               "days": round(days, 2)}
+
     def _track_on_battery(self, pct, now: datetime, was_charging: bool) -> None:
         """v1.34: с какого момента датчик работает от батареи. Сброс — когда датчик снят с зарядки
         (флаг прошивки 1.9.0+) или, у прошивки без флага, когда % вырос больше чем на 5."""
@@ -1162,6 +1177,8 @@ class OtaManager:
         ob = self.on_battery
         if self.charging:
             if not was_charging or not ob.get("charging_since"):
+                if self.batt_hist and ob.get("since"):
+                    self._close_cycle(self.batt_hist[-1][0], self.batt_hist[-1][1])
                 self.on_battery = {"charging_since": ts, "start_pct": pct}
                 _LOGGER.info("%s: on the charger", self.name)
             return
@@ -1177,8 +1194,10 @@ class OtaManager:
             return
         if ob.get("pct") is None:
             ob["pct"] = pct
-        elif not self.charging_supported and self.batt_hist and pct > self.batt_hist[-1][1] + 5:
-            # старая прошивка: зарядку видно только по росту % — момент с точностью до пакета
+        elif self.batt_hist and pct > self.batt_hist[-1][1] + 5:
+            # 2026-12-21: рост % без флага — зарядка (у li_battery % без зарядки только падает). Старая прошивка так
+            # и определяет зарядку; новая могла проснуться уже заряженной и бита не увидеть (датчик сел в 0 %)
+            self._close_cycle(self.batt_hist[-1][0], self.batt_hist[-1][1])
             self.on_battery = {"since": ts, "pct": pct, "approx": True}
             _LOGGER.info("%s: battery rose to %s %% — counted as charged", self.name, pct)
 
@@ -2372,6 +2391,13 @@ class OtaManager:
 
         def fallback(note: str, extra: dict | None = None) -> dict:
             rem = self.battery_remaining_mah()
+            lc, cap = self.last_cycle, self.applied.get("battery_capacity")
+            if lc and cap and rem is not None and lc.get("days"):
+                # реальный расход прошлого цикла точнее констант оценки
+                mah_day = float(cap) * (lc["start_pct"] - lc["end_pct"]) / 100 / lc["days"]
+                if mah_day > 0:
+                    return {**info, **(extra or {}), "days_left": round(rem / mah_day, 1), "method": "last_cycle",
+                            "note": f"по расходу прошлого цикла ({lc['days']} сут, {lc['start_pct']} → {lc['end_pct']} %), {note}"}
             if est and rem is not None and est["mah_per_day"] > 0:
                 return {**info, **(extra or {}), "days_left": round(rem / est["mah_per_day"], 1),
                         "method": "estimate", "note": f"оценка по пробуждениям ({note})"}
