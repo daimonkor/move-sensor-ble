@@ -345,6 +345,7 @@ def read_tx_power(esphome_dir: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+CHARGE_RISE_HOLD_S = 25 * 60     # зарядка без флага датчика: столько держим «заряжается» после последнего роста %
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
 
 class OtaError(Exception):
@@ -873,6 +874,9 @@ class OtaManager:
         self.on_battery: dict = {}                 # {"since", "pct", "approx", "charging_since"}
         # итог прошлого цикла разряда: {"since","end","start_pct","end_pct","days"} — для прогноза, пока нет своего тренда
         self.last_cycle: dict = {}
+        self.charge_rise_ts: float = 0.0           # когда последний раз видели рост % (зарядка без флага датчика)
+        self.last_pct = None                       # % прошлого пакета
+        self._chg_eff = False                      # «на зарядке» на прошлом пакете (флаг или рост %)
         # --- авто-окно рекламы (2026-11-14): по RSSI и пропущенным климат-пакетам
         self.auto_window: bool = True
         self.rssi_hist: list[int] = []            # RSSI последних пакетов (новый packet id)
@@ -1156,7 +1160,11 @@ class OtaManager:
     @property
     def charging(self) -> bool:
         """v1.26: на зарядке — флаг из пакета датчика (последний принятый). Интеграция не угадывает."""
-        return bool(self.charging_flag) and self.charging_supported
+        if bool(self.charging_flag) and self.charging_supported:
+            return True
+        # 2026-12-21: прошивка видит зарядку по напряжению только от 4.165 В, на токовом этапе (65 -> 97 %) флага нет.
+        # Процент у li_battery без зарядки только падает, значит рост % — зарядка: держим её ещё CHARGE_RISE_HOLD_S.
+        return bool(self.charge_rise_ts) and dt_util.utcnow().timestamp() - self.charge_rise_ts < CHARGE_RISE_HOLD_S
 
     def charge_info(self) -> dict:
         return {"charging": self.charging}
@@ -2310,7 +2318,7 @@ class OtaManager:
             self.occupied = occ
         # свежее срабатывание PIR: счётчик из своего блока изменился (v1.14.2)
         mc = parsed.get("motion_count")
-        was_charging = self.charging
+        was_charging = self._chg_eff
         if mc is not None and self.charging_supported:
             # 1.9.0: старший бит — «заряжается», счётчик 7 бит
             was = self.charging
@@ -2329,7 +2337,12 @@ class OtaManager:
         # На зарядке (флаг датчика) % растёт и врёт — историю сбрасываем и не пишем,
         # новый тренд начнётся с первого пакета после снятия с зарядки.
         pct = parsed.get("battery")
+        if pct is not None:
+            if self.last_pct is not None and pct >= self.last_pct + 1:
+                self.charge_rise_ts = now.timestamp()
+            self.last_pct = pct
         self._track_on_battery(pct, now, was_charging)
+        self._chg_eff = self.charging
         if pct is not None and self.charging:
             self.batt_hist = []
         elif pct is not None:
@@ -2460,6 +2473,9 @@ class OtaManager:
         if self.test_mode.get("state") == "active" and not self.test_mode_on:
             self.test_mode.update(state="off", want=False)
             self._save()
+            self._notify()
+        if self.charging != self.__dict__.get("_chg_tick"):
+            self._chg_tick = self.charging   # «заряжается» по росту % истекло / началось — обновить панель
             self._notify()
         self._check_missed_climate()
         self._sample_ble_others()
