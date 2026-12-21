@@ -173,7 +173,7 @@ def _ob_mgr(charging_supported: bool = True):
         utc_from_timestamp=lambda ts: _dt.datetime.fromtimestamp(ts, _dt.timezone.utc),
         utcnow=lambda: _dt.datetime.fromtimestamp(clock["now"], _dt.timezone.utc))
     ns = _class_methods(OTA, "OtaManager", {"_track_on_battery", "_close_cycle", "on_battery_info", "on_battery_since"},
-                        {"dt_util": dt_util, "_LOGGER": logging.getLogger("t"), "datetime": _dt.datetime})
+                        {"dt_util": dt_util, "_LOGGER": logging.getLogger("t"), "datetime": _dt.datetime, "AFTER_CHARGE_HIDE_S": 3600})
 
     class M:
         name = "t"

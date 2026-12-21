@@ -19,6 +19,8 @@ const I18N = {
     "Since {when}.": "С {when}.",
     "The exact charge time is unknown: counting from when the integration saw a charged battery.": "Точное время зарядки неизвестно: отсчёт с момента, когда интеграция увидела заряженную батарею.",
     "The counter starts again when the sensor comes off the charger.": "Счётчик начнётся заново, когда датчик снимут с зарядки.",
+    "On the charger. Elapsed starts again when it is unplugged; Left and Remaining come back an hour later.": "На зарядке. «Прошло» начнётся заново после снятия с зарядки, «Осталось» и «Остаток» вернутся через час.",
+    "Charged. Left comes back an hour after the charger.": "Заряжено. «Осталось» вернётся через час после зарядки.",
     "On battery since the last charge": "Работает от батареи с последней зарядки",
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
@@ -103,6 +105,8 @@ const I18N = {
     "Since {when}.": "З {when}.",
     "The exact charge time is unknown: counting from when the integration saw a charged battery.": "Точний час заряджання невідомий: відлік із моменту, коли інтеграція побачила заряджену батарею.",
     "The counter starts again when the sensor comes off the charger.": "Лічильник почнеться знову, коли датчик знімуть із зарядки.",
+    "On the charger. Elapsed starts again when it is unplugged; Left and Remaining come back an hour later.": "На зарядці. «Минуло» почнеться знову після зняття із зарядки, «Залишилось» і «Залишок» повернуться за годину.",
+    "Charged. Left comes back an hour after the charger.": "Заряджено. «Залишилось» повернеться за годину після зарядки.",
     "On battery since the last charge": "Працює від батареї з останнього заряджання",
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
@@ -414,11 +418,14 @@ class MoveSensorBlePanel extends HTMLElement {
   _obNote() {
     const ob = this._onBattery();
     if (!ob) return "";
-    if (ob.charging) return tr("The counter starts again when the sensor comes off the charger.");
+    if (ob.charging) return tr("On the charger. Elapsed starts again when it is unplugged; Left and Remaining come back an hour later.");
     const lang = (this._hass.locale && this._hass.locale.language) || this._hass.language || "en";
     const when = new Date(ob.t).toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    let s = ob.start != null && ob.used != null ? tr("Since {when}, it was at {p} %. Used {u} %.", { when, p: Math.round(ob.start), u: ob.used })
+    // v1.35.25: «Used 0 %» right after the charger reads as a bug: the spent part only when there is something to show
+    let s = ob.start != null && ob.used != null && (ob.used >= 1 || ob.sec >= 86400)
+      ? tr("Since {when}, it was at {p} %. Used {u} %.", { when, p: Math.round(ob.start), u: ob.used })
       : tr("Since {when}.", { when });
+    if (this._charged()) s += " " + tr("Charged. Left comes back an hour after the charger.");
     if (ob.approx) s += " " + tr("The exact charge time is unknown: counting from when the integration saw a charged battery.");
     return s;
   }
@@ -1034,6 +1041,9 @@ class MoveSensorBlePanel extends HTMLElement {
         const el = ob ? this._dur(ob.charging ? 0 : ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : this._dur(d * 86400);
         if (v.el.textContent !== el) v.el.textContent = el;
         if (v.lf.textContent !== lf) v.lf.textContent = lf;
+        const rs = this._st("battery_remaining");
+        const rt = rs && !this._charging() ? `${rs.state} ${rs.attributes.unit_of_measurement || ""}`.trim() : "—";
+        if (v.rem.textContent !== rt) v.rem.textContent = rt;
       }
       if (sub.textContent !== n) sub.textContent = n;
     }
@@ -1433,7 +1443,7 @@ class MoveSensorBlePanel extends HTMLElement {
       // v1.35.17: on battery, «Elapsed» and «Left» are pills under their icons (full time, never the sensor's whole days)
       const rem = this._st("battery_remaining"), vol = this._st("voltage");
       const pEl = this._el("span", { class: "obpill" }), pLf = this._el("span", { class: "obpill" });
-      const vRem = this._el("div", { class: "obv", text: rem ? `${rem.state} ${rem.attributes.unit_of_measurement || ""}`.trim() : "—" });
+      const vRem = this._el("div", { class: "obv", text: rem && !this._charging() ? `${rem.state} ${rem.attributes.unit_of_measurement || ""}`.trim() : "—" });
       const vVol = this._el("div", { class: "obv", text: vol ? `${vol.state} ${vol.attributes.unit_of_measurement || ""}`.trim() : "—" });
       this._obVals = { el: pEl, lf: pLf, rem: vRem, vol: vVol };
       const cell = (icon, label, val) => this._el("div", { class: "obcell" }, [this._el("div", { class: "obcl", text: label }), this._el("ha-icon", { icon }), val]);

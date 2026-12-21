@@ -1216,6 +1216,8 @@ class OtaManager:
             return
         if ob.get("pct") is None:
             ob["pct"] = pct
+        elif pct > ob["pct"] and ts - ob["since"] < AFTER_CHARGE_HIDE_S:
+            ob["pct"] = pct   # первый час после зарядки % ещё доходит до 100: стартовый % берём по максимуму, а не 97
         elif self.batt_hist and pct > self.batt_hist[-1][1] + 5:
             # 2026-12-21: рост % без флага — зарядка (у li_battery % без зарядки только падает). Старая прошивка так
             # и определяет зарядку; новая могла проснуться уже заряженной и бита не увидеть (датчик сел в 0 %)
