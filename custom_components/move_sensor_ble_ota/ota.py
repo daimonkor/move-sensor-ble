@@ -1185,6 +1185,9 @@ class OtaManager:
         """Цикл разряда закончился (зарядка или подъём % после ~0): запомнить итог — «27 нояб. 93 % → 0 % за N сут»."""
         ob = self.on_battery
         since, sp = ob.get("since"), ob.get("pct")
+        if ob.get("min_pct") is not None:
+            # конец цикла — самая низкая точка разряда, а не последний сэмпл (его мог записать уже идущий заряд: 93 -> 74 %)
+            end_ts, end_pct = ob.get("min_ts", end_ts), ob["min_pct"]
         if not since or sp is None or end_ts is None or end_pct is None or end_ts <= since:
             return
         days = (end_ts - since) / 86400
@@ -1216,6 +1219,8 @@ class OtaManager:
             return
         if pct is None:
             return
+        if ob.get("min_pct") is None or pct < ob["min_pct"]:
+            ob["min_pct"], ob["min_ts"] = pct, ts
         if ob.get("pct") is None:
             ob["pct"] = pct
         elif pct > ob["pct"] and ts - ob["since"] < AFTER_CHARGE_HIDE_S:
@@ -2426,7 +2431,8 @@ class OtaManager:
         def fallback(note: str, extra: dict | None = None) -> dict:
             rem = self.battery_remaining_mah()
             lc, cap = self.last_cycle, self.applied.get("battery_capacity")
-            if lc and cap and rem is not None and lc.get("days"):
+            # только цикл, дошедший почти до пустого: иначе расход считается по неполному спаду
+            if lc and cap and rem is not None and lc.get("days") and lc.get("end_pct", 100) <= 10:
                 # реальный расход прошлого цикла точнее констант оценки
                 mah_day = float(cap) * (lc["start_pct"] - lc["end_pct"]) / 100 / lc["days"]
                 if mah_day > 0:

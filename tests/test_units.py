@@ -292,6 +292,19 @@ def test_forecast_is_an_estimate_until_the_trend_has_two_days():
     assert f["method"] == "trend" and f["days_left"] > 0
 
 
+def test_cycle_ends_at_the_lowest_point_not_at_a_sample_of_the_running_charge():
+    m, packet, _ = _ob_mgr(charging_supported=True)
+    packet(93, at=1_000_000)
+    packet(40, at=1_000_000 + 10 * 86400)
+    packet(2, at=1_000_000 + 22 * 86400)
+    low_ts = 1_000_000 + 22 * 86400
+    packet(74, at=low_ts + 3600)                                # a sample of the charge that was not flagged yet
+    m.batt_hist = [[low_ts + 3600, 74]]
+    packet(97, charging=True, at=low_ts + 7200)
+    lc = m.last_cycle
+    assert lc["start_pct"] == 93 and lc["end_pct"] == 2 and lc["days"] == 22.0
+
+
 BUILDER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "builder.py")
 
 
