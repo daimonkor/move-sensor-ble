@@ -251,6 +251,47 @@ def test_on_battery_since_is_the_last_charge_sign_not_the_packet_that_expired_th
     assert m.on_battery_since().timestamp() == 1_000_600
 
 
+def _forecast_mgr(since, hist):
+    import datetime as _dt
+    clock = 10_000_000.0
+    dt_util = types.SimpleNamespace(
+        utcnow=lambda: _dt.datetime.fromtimestamp(clock, _dt.timezone.utc),
+        utc_from_timestamp=lambda ts: _dt.datetime.fromtimestamp(ts, _dt.timezone.utc))
+    ns = _class_methods(OTA, "OtaManager", {"battery_forecast"},
+                        {"dt_util": dt_util, "AFTER_CHARGE_HIDE_S": 3600, "TREND_SKIP_AFTER_CHARGE_S": 6 * 3600,
+                         "TREND_MIN_DAYS": 2.0, "BATTERY_EMPTY_PCT": 2})
+
+    class M:
+        charging = False
+        applied = {"battery_capacity": 920}
+        last_cycle: dict = {}
+        on_battery = {"since": since}
+        batt_hist = hist
+
+        def battery_consumption_estimate(self):
+            return {"mah_per_day": 9.9}
+
+        def battery_remaining_mah(self):
+            return 892
+
+        def data_value(self, key):
+            return 97
+
+    M.battery_forecast = ns["battery_forecast"]
+    return M(), clock
+
+
+def test_forecast_is_an_estimate_until_the_trend_has_two_days():
+    now = 10_000_000.0
+    since = now - 86400
+    m, _ = _forecast_mgr(since, [[since + i * 1800, 100 - i // 20] for i in range(48)])
+    assert m.battery_forecast()["method"] == "estimate"          # one day: not enough for the trend
+    since = now - 3 * 86400
+    m, _ = _forecast_mgr(since, [[since + i * 1800, 100 - int(i * 1800 / 86400 * 1.2)] for i in range(140)])
+    f = m.battery_forecast()
+    assert f["method"] == "trend" and f["days_left"] > 0
+
+
 BUILDER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "builder.py")
 
 

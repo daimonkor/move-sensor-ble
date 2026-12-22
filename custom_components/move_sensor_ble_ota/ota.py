@@ -348,6 +348,8 @@ def read_tx_power(esphome_dir: str) -> int | None:
 CHARGE_CV_V = 4.19               # напряжение зарядника на плато CV: покой после снятия ниже (4.15-4.18)
 CHARGE_HOLD_S = 30 * 60          # «заряжается» держится столько после последнего признака зарядки (флаг датчика или рост %)
 BATTERY_EMPTY_PCT = 2          # <= 2 % — «села»: Осталось 0
+TREND_MIN_DAYS = 2.0              # тренд % считаем от стольких суток; до этого «Осталось» — оценка (в панели «≈»)
+TREND_SKIP_AFTER_CHARGE_S = 6 * 3600   # первые 6 ч после зарядки напряжение оседает: это не расход
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
 
 class OtaError(Exception):
@@ -2413,7 +2415,7 @@ class OtaManager:
                 "tx_per_day": round(tx * k), "silent_per_day": round(silent * k)}
 
     def battery_forecast(self) -> dict:
-        """Прогноз: по тренду % с последней зарядки (МНК, нужно >= 1 сутки и падение >= 2 %);
+        """Прогноз: по тренду % с последней зарядки (МНК, нужно >= 2 суток и падение >= 2 %, первые 6 ч после зарядки не берём);
         пока тренда нет — по оценке расхода из статистики пробуждений."""
         h = self.batt_hist
         info = {"samples": len(h), "since": dt_util.utc_from_timestamp(h[0][0]).isoformat() if h else None}
@@ -2447,6 +2449,9 @@ class OtaManager:
             # час после зарядки: напряжение ещё оседает, % держится у 100 — прогноз был бы завышен
             return {**info, "days_left": None, "method": "after_charge", "rate_pct_per_day": None,
                     "note": "после зарядки — прогноз через час"}
+        if since:
+            # 2026-12-22: первые часы после зарядки % падает не от расхода (напряжение оседает с 4.20 В) — в тренд не берём
+            h = [p for p in h if p[0] >= since + TREND_SKIP_AFTER_CHARGE_S]
         if len(h) < 6:
             return fallback("собираю данные", {"rate_pct_per_day": None})
         t0 = h[0][0]
@@ -2458,7 +2463,7 @@ class OtaManager:
         den = sum((x - mx) ** 2 for x in xs)
         slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else 0.0
         info["rate_pct_per_day"] = round(slope, 2)
-        if span < 1.0 or (ys[0] - ys[-1]) < 2:
+        if span < TREND_MIN_DAYS or (ys[0] - ys[-1]) < 2:
             return fallback(f"мало данных: {span:.1f} сут, падение {ys[0] - ys[-1]} %")
         if slope >= -0.05:
             return fallback("разряд не заметен")

@@ -21,6 +21,7 @@ const I18N = {
     "The counter starts again when the sensor comes off the charger.": "Счётчик начнётся заново, когда датчик снимут с зарядки.",
     "On the charger. Elapsed starts again when it is unplugged; Left and Remaining come back an hour later.": "На зарядке. «Прошло» начнётся заново после снятия с зарядки, «Осталось» и «Остаток» вернутся через час.",
     "Charged. Left comes back an hour after the charger.": "Заряжено. «Осталось» вернётся через час после зарядки.",
+    "«Left» is an estimate for now: the exact forecast appears after 2 days on battery.": "«Осталось» пока оценка: точный прогноз появится после 2 суток от батареи.",
     "On battery since the last charge": "Работает от батареи с последней зарядки",
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
@@ -107,6 +108,7 @@ const I18N = {
     "The counter starts again when the sensor comes off the charger.": "Лічильник почнеться знову, коли датчик знімуть із зарядки.",
     "On the charger. Elapsed starts again when it is unplugged; Left and Remaining come back an hour later.": "На зарядці. «Минуло» почнеться знову після зняття із зарядки, «Залишилось» і «Залишок» повернуться за годину.",
     "Charged. Left comes back an hour after the charger.": "Заряджено. «Залишилось» повернеться за годину після зарядки.",
+    "«Left» is an estimate for now: the exact forecast appears after 2 days on battery.": "«Залишилось» поки що оцінка: точний прогноз з'явиться після 2 діб від батареї.",
     "On battery since the last charge": "Працює від батареї з останнього заряджання",
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
@@ -404,7 +406,9 @@ class MoveSensorBlePanel extends HTMLElement {
     // v1.35.24: on the charger «Elapsed» is 0 and «Left» is a dash; the column never disappears
     const lines = [tr("Elapsed {t}", { t: ob.charging ? dur(0) : dur(ob.sec) })];   // short; «approximate» is explained in the window
     const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-    lines.push(tr("Left {t}", { t: ob.charging || isNaN(d) ? "—" : dur(d * 86400) }));
+    // v1.35.27: until the trend of the percent has 2 days the forecast is an estimate from the wake statistics: «≈»
+    const est = dl && dl.attributes && dl.attributes.method !== "trend" && dl.attributes.method !== "empty" ? "≈ " : "";
+    lines.push(tr("Left {t}", { t: ob.charging || isNaN(d) ? "—" : est + dur(d * 86400) }));
     return lines;
   }
 
@@ -426,6 +430,9 @@ class MoveSensorBlePanel extends HTMLElement {
       ? tr("Since {when}, it was at {p} %. Used {u} %.", { when, p: Math.round(ob.start), u: ob.used })
       : tr("Since {when}.", { when });
     if (this._charged()) s += " " + tr("Charged. Left comes back an hour after the charger.");
+    const dlm = this._st("battery_days_left");
+    if (dlm && dlm.attributes && dlm.attributes.method && !["trend", "empty", "charging", "after_charge"].includes(dlm.attributes.method))
+      s += " " + tr("«Left» is an estimate for now: the exact forecast appears after 2 days on battery.");
     if (ob.approx) s += " " + tr("The exact charge time is unknown: counting from when the integration saw a charged battery.");
     return s;
   }
@@ -1038,7 +1045,7 @@ class MoveSensorBlePanel extends HTMLElement {
       if (this._obVals) {
         // v1.35.17: the pills carry only the time: the labels above the icons say «Прошло» / «Осталось»
         const v = this._obVals, ob = this._onBattery(), dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : this._dur(d * 86400);
+        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : (dl.attributes.method !== "trend" && dl.attributes.method !== "empty" ? "≈ " : "") + this._dur(d * 86400);
         if (v.el.textContent !== el) v.el.textContent = el;
         if (v.lf.textContent !== lf) v.lf.textContent = lf;
         const rs = this._st("battery_remaining");
