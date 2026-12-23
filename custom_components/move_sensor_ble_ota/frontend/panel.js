@@ -25,7 +25,7 @@ const I18N = {
     "On battery since the last charge": "Работает от батареи с последней зарядки",
     "Usage": "Расход", "Now": "Сейчас", "Last time": "Прошлый раз", "On battery": "От батареи", "Charge": "Заряд", "Starts": "Запусков",
     "One start": "Один запуск", "Average current": "Средний ток", "{n} s": "{n} с", "{n} mA": "{n} мА",
-    "New numbers come when it wakes up, usually within 5 minutes.": "Новые числа придут, когда он проснётся, обычно в течение 5 минут.",
+    "New numbers come when it wakes up.": "Новые числа придут, когда он проснётся.",
     "Counted by the sensor, read {when}.": "Считает сам датчик, прочитано {when}.",
     "It learns the exact usage after the first full discharge.": "Точный расход он узнает после первого полного разряда.",
     "Discharges learned from: {n}.": "Учтено разрядов: {n}.",
@@ -118,7 +118,7 @@ const I18N = {
     "On battery since the last charge": "Працює від батареї з останнього заряджання",
     "Usage": "Витрата", "Now": "Зараз", "Last time": "Минулого разу", "On battery": "Від батареї", "Charge": "Заряд", "Starts": "Запусків",
     "One start": "Один запуск", "Average current": "Середній струм", "{n} s": "{n} с", "{n} mA": "{n} мА",
-    "New numbers come when it wakes up, usually within 5 minutes.": "Нові числа прийдуть, коли він прокинеться, зазвичай протягом 5 хвилин.",
+    "New numbers come when it wakes up.": "Нові числа прийдуть, коли він прокинеться.",
     "Counted by the sensor, read {when}.": "Рахує сам датчик, прочитано {when}.",
     "It learns the exact usage after the first full discharge.": "Точну витрату він дізнається після першого повного розряду.",
     "Discharges learned from: {n}.": "Враховано розрядів: {n}.",
@@ -460,7 +460,7 @@ class MoveSensorBlePanel extends HTMLElement {
     const when = new Date(c.updated).toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const asked = this._usageAsked && this._usageAsked === c.updated;
     const note = `${tr("Counted by the sensor, read {when}.", { when })} ` +
-      (asked ? `${tr("New numbers come when it wakes up, usually within 5 minutes.")} ` : "") +
+      (asked ? `${tr("New numbers come when it wakes up.")} ` : "") +
       (c.learned ? tr("Discharges learned from: {n}.", { n: c.learned }) : tr("It learns the exact usage after the first full discharge."));
     return [this._el("h3", { text: tr("Usage") }), table, this._el("p", { class: "note", text: note })];
   }
