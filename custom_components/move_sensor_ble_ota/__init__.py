@@ -44,6 +44,7 @@ from .const import (
     SERVICE_BUILD_FLASH,
     SERVICE_CANCEL,
     SERVICE_FLASH,
+    SERVICE_READ_COUNTER,
     SERVICE_READ_SETTINGS,
     SERVICE_RESET_WIFI,
     SERVICE_FAST_TEST,
@@ -265,6 +266,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.services.async_remove(DOMAIN, SERVICE_FLASH)
             hass.services.async_remove(DOMAIN, SERVICE_CANCEL)
             hass.services.async_remove(DOMAIN, SERVICE_READ_SETTINGS)
+            hass.services.async_remove(DOMAIN, SERVICE_READ_COUNTER)
     return ok
 
 
@@ -344,6 +346,11 @@ def _register_services(hass: HomeAssistant) -> None:
         await _pick(hass, call.data.get(ATTR_ENTRY_ID)).async_request_read()
 
     hass.services.async_register(DOMAIN, SERVICE_READ_SETTINGS, read_settings, schema=CANCEL_SCHEMA)
+
+    async def read_counter(call: ServiceCall) -> None:
+        _pick(hass, call.data.get(ATTR_ENTRY_ID)).request_counter()
+
+    hass.services.async_register(DOMAIN, SERVICE_READ_COUNTER, read_counter, schema=CANCEL_SCHEMA)
 
     async def reset_wifi(call: ServiceCall) -> None:
         await _pick(hass, call.data.get(ATTR_ENTRY_ID)).async_request_wifi_reset()

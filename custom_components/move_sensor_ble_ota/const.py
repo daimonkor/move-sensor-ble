@@ -167,6 +167,7 @@ SST_IDLE = "in_sync"            # ничего не ждёт: всё на дат
 SETTINGS_APPLIED_SHOW_MIN = 5
 SST_ERROR = "error"
 SERVICE_READ_SETTINGS = "read_settings"
+SERVICE_READ_COUNTER = "read_counter"   # v1.36.1: счётчик расхода батареи, просит панель
 SERVICE_RESET_WIFI = "reset_wifi"
 SERVICE_ROLLBACK = "rollback"   # v1.18: прошить последнюю резервную копию
 SERVICE_POWER_TEST = "power_test"       # v1.32: тест питания N минут (0 = отменить)

@@ -25,6 +25,7 @@ const I18N = {
     "On battery since the last charge": "Работает от батареи с последней зарядки",
     "Usage": "Расход", "Now": "Сейчас", "Last time": "Прошлый раз", "On battery": "От батареи", "Charge": "Заряд", "Starts": "Запусков",
     "One start": "Один запуск", "Average current": "Средний ток", "{n} s": "{n} с", "{n} mA": "{n} мА",
+    "New numbers come when it wakes up, usually within 5 minutes.": "Новые числа придут, когда он проснётся, обычно в течение 5 минут.",
     "Counted by the sensor, read {when}.": "Считает сам датчик, прочитано {when}.",
     "It learns the exact usage after the first full discharge.": "Точный расход он узнает после первого полного разряда.",
     "Discharges learned from: {n}.": "Учтено разрядов: {n}.",
@@ -117,6 +118,7 @@ const I18N = {
     "On battery since the last charge": "Працює від батареї з останнього заряджання",
     "Usage": "Витрата", "Now": "Зараз", "Last time": "Минулого разу", "On battery": "Від батареї", "Charge": "Заряд", "Starts": "Запусків",
     "One start": "Один запуск", "Average current": "Середній струм", "{n} s": "{n} с", "{n} mA": "{n} мА",
+    "New numbers come when it wakes up, usually within 5 minutes.": "Нові числа прийдуть, коли він прокинеться, зазвичай протягом 5 хвилин.",
     "Counted by the sensor, read {when}.": "Рахує сам датчик, прочитано {when}.",
     "It learns the exact usage after the first full discharge.": "Точну витрату він дізнається після першого повного розряду.",
     "Discharges learned from: {n}.": "Враховано розрядів: {n}.",
@@ -414,6 +416,23 @@ class MoveSensorBlePanel extends HTMLElement {
     return !!m && !["trend", "empty", "counter", "charging", "after_charge"].includes(m);
   }
 
+  // v1.36.1: numbers older than 10 min — ask for new ones; they come when the sensor wakes up next
+  _askUsage() {
+    const st = this._st("on_battery_since"), c = st && st.attributes && st.attributes.counter;
+    if (!c || Date.now() - new Date(c.updated) < 600000) return;
+    this._usageAsked = c.updated;
+    this._hass.callService("move_sensor_ble_ota", "read_counter", {}, undefined, false).catch(() => { this._usageAsked = null; });
+  }
+
+  // the open window follows the numbers: redrawn only when they were read again
+  _fillUsage() {
+    const st = this._st("on_battery_since"), c = st && st.attributes && st.attributes.counter;
+    const sig = JSON.stringify([c || null, this._usageAsked || null]);
+    if (sig === this._usageShown) return;
+    this._usageShown = sig;
+    this._usageBox.replaceChildren(...(this._usage() || []));
+  }
+
   // v1.36: what the sensor has counted itself (firmware 1.11.0+): this discharge next to the last one
   _usage() {
     const st = this._st("on_battery_since"), c = st && st.attributes && st.attributes.counter;
@@ -439,7 +458,9 @@ class MoveSensorBlePanel extends HTMLElement {
       for (const [, v] of cols) table.appendChild(this._el("div", { class: "vv", text: get(v) }));
     }
     const when = new Date(c.updated).toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const asked = this._usageAsked && this._usageAsked === c.updated;
     const note = `${tr("Counted by the sensor, read {when}.", { when })} ` +
+      (asked ? `${tr("New numbers come when it wakes up, usually within 5 minutes.")} ` : "") +
       (c.learned ? tr("Discharges learned from: {n}.", { n: c.learned }) : tr("It learns the exact usage after the first full discharge."));
     return [this._el("h3", { text: tr("Usage") }), table, this._el("p", { class: "note", text: note })];
   }
@@ -1116,6 +1137,7 @@ class MoveSensorBlePanel extends HTMLElement {
     if (this._auSwitch && this._auSwitch.isConnected) this._fillAutoUpdate();
     this._fillSince();
     this._fillOnBattery();
+    if (this._sheet === "bat" && this._usageBox && this._usageBox.isConnected) this._fillUsage();
     this._fillPending();
     if (this._sync && this._sync.isConnected) {
       const st = this._st("settings_status");
@@ -1428,6 +1450,7 @@ class MoveSensorBlePanel extends HTMLElement {
   _openSheet(key) {
     this._lastFocus = this.shadowRoot.activeElement || document.activeElement;
     this._sheet = key;
+    if (key === "bat") this._askUsage();
     this._renderSheet();
     if (this._sheetEl && !this._sheetHist) {
       try { history.pushState({ ...(history.state || {}), msbSheet: key }, ""); this._sheetHist = true; } catch (_) { /* no history */ }
@@ -1515,7 +1538,11 @@ class MoveSensorBlePanel extends HTMLElement {
         body.appendChild(this._obSheet);
       }
     }
-    if (this._sheet === "bat") for (const el of this._usage() || []) body.appendChild(el);
+    if (this._sheet === "bat") {
+      body.appendChild(this._usageBox = this._el("div"));
+      this._usageShown = null;
+      this._fillUsage();
+    }
     body.appendChild(this._el("h3", { text: tr("Settings") }));
     for (const k of sh.settings) { const el = this._setEl(k); if (el) body.appendChild(el); }
     this._sheetBody = body;

@@ -98,6 +98,16 @@
         }
       }
     },
+    "read_counter": {
+      "name": "Read battery usage over BLE",
+      "description": "Read the usage counted by the sensor (firmware 1.11.0+) at the next wake-up, at most every 10 minutes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Sensor",
+          "description": "Needed only if several sensors are configured."
+        }
+      }
+    },
     "read_settings": {
       "name": "Read sensor settings over BLE",
       "description": "Read actual settings from the sensor at the next wake window.",

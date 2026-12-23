@@ -354,6 +354,7 @@ TREND_MIN_DAYS = 2.0              # тренд % считаем от столь�
 TREND_SKIP_AFTER_CHARGE_S = 6 * 3600   # первые 6 ч после зарядки напряжение оседает: это не расход
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
 COUNTER_EVERY_S = 24 * 3600   # v1.36: как часто читать счётчик расхода, если других подключений нет
+COUNTER_ASK_S = 600            # v1.36.1: по просьбе панели — не чаще
 COUNTER_RETRY_S = 3600        # не вышло подключиться — следующая попытка не раньше
 COUNTER_FRESH_S = 3 * 86400   # для прогноза берём ток, прочитанный не раньше
 
@@ -850,6 +851,7 @@ class OtaManager:
         self.power_log_total: int | None = None   # сколько записей датчик сделал всего (None — ещё не читали)
         # v1.36: счётчик расхода (прошивка 1.11.0): {"now": {...}, "last": {...}, "at": unix-время чтения}
         self.bat_counter: dict = {}
+        self._need_counter = False   # v1.36.1: в панели открыли окно батареи — прочитать в ближайшее окно
         self._counter_try = 0.0   # когда датчик последний раз пробовали спросить (unix-время)
         self._seen_before: datetime | None = None  # время предыдущего пакета (до текущего)
         self._reboot_gap: tuple[str | None, str] | None = None   # последний пакет до перезагрузки / первый после
@@ -1364,6 +1366,15 @@ class OtaManager:
         self._notify()
         self._ensure_worker()
 
+    def request_counter(self) -> None:
+        """v1.36.1: свежий счётчик расхода в ближайшее пробуждение — просит панель, когда открывают окно батареи.
+        Одно короткое подключение; прочитанному меньше COUNTER_ASK_S назад верим."""
+        if (not self.counter_supported or self.wifi_live or self._need_counter
+                or dt_util.utcnow().timestamp() - (self.bat_counter.get("at") or 0) < COUNTER_ASK_S):
+            return
+        self._need_counter = True
+        self._ensure_worker()
+
     # ================= публичное: прошивка =================
     @property
     def busy(self) -> bool:
@@ -1672,6 +1683,7 @@ class OtaManager:
             return False   # v1.14.1: ключ не подошёл — не подключаемся, пока он не изменится
         return (self._ota is not None or self._settings_work()
                 or (self._need_diag and not self.diag_unsupported)
+                or self._need_counter
                 or self._counter_due()
                 or self.wifi_reset.get("state") == "pending"
                 or self.identify.get("state") == "pending"
@@ -3283,6 +3295,7 @@ class OtaManager:
 
     # ================= счётчик расхода батареи (v1.36) =================
     async def _read_counter(self, command) -> None:
+        self._need_counter = False   # один раз на просьбу: не вышло — попросит следующее открытие окна
         if not self.counter_supported:
             return
         got: list[dict | None] = []

@@ -25,6 +25,13 @@ cancel:
       selector:
         config_entry:
           integration: move_sensor_ble_ota
+read_counter:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: move_sensor_ble_ota
 read_settings:
   fields:
     config_entry_id:

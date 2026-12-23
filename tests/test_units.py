@@ -394,6 +394,35 @@ def test_battery_counter_is_read_once_a_day_and_after_a_charge():
     assert not m.due()
 
 
+
+def test_the_panel_asks_for_a_fresh_counter_at_most_every_ten_minutes():
+    import datetime as _dt
+    clock = {"now": 10_000_000.0}
+    dt_util = types.SimpleNamespace(utcnow=lambda: _dt.datetime.fromtimestamp(clock["now"], _dt.timezone.utc))
+    ns = _class_methods(OTA, "OtaManager", {"request_counter"}, {"dt_util": dt_util, "COUNTER_ASK_S": 600})
+
+    class M:
+        counter_supported = True
+        wifi_live = False
+        _need_counter = False
+        started = 0
+
+        def _ensure_worker(self):
+            self.started += 1
+
+    M.ask = ns["request_counter"]
+    m = M()
+    m.bat_counter = {"at": clock["now"] - 599}                   # just read
+    m.ask()
+    assert not m._need_counter and m.started == 0
+    m.bat_counter = {"at": clock["now"] - 601}
+    m.ask()
+    m.ask()                                                      # opened twice: one connection
+    assert m._need_counter and m.started == 1
+    m._need_counter, m.counter_supported = False, False          # firmware before 1.11.0
+    m.ask()
+    assert not m._need_counter
+
 def test_cycle_ends_at_the_lowest_point_not_at_a_sample_of_the_running_charge():
     m, packet, _ = _ob_mgr(charging_supported=True)
     packet(93, at=1_000_000)
