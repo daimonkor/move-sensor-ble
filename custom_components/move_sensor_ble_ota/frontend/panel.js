@@ -29,6 +29,8 @@ const I18N = {
     "Counted by the sensor, read {when}.": "Считает сам датчик, прочитано {when}.",
     "It learns the exact usage after the first full discharge.": "Точный расход он узнает после первого полного разряда.",
     "Discharges learned from: {n}.": "Учтено разрядов: {n}.",
+    "With Wi-Fi": "С Wi-Fi", "Wi-Fi takes {n} mA.": "Wi-Fi берёт {n} мА.", "Left with Wi-Fi {t}": "Осталось с Wi-Fi {t}",
+    "Wi-Fi is on: «Left» is the time with it. Turn Wi-Fi off and the usual forecast comes back.": "Включён Wi-Fi: «Осталось» — время вместе с ним. Выключите Wi-Fi, и вернётся обычный прогноз.",
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
     "Temperature & humidity": "Температура и влажность",
@@ -122,6 +124,8 @@ const I18N = {
     "Counted by the sensor, read {when}.": "Рахує сам датчик, прочитано {when}.",
     "It learns the exact usage after the first full discharge.": "Точну витрату він дізнається після першого повного розряду.",
     "Discharges learned from: {n}.": "Враховано розрядів: {n}.",
+    "With Wi-Fi": "З Wi-Fi", "Wi-Fi takes {n} mA.": "Wi-Fi бере {n} мА.", "Left with Wi-Fi {t}": "Залишилось з Wi-Fi {t}",
+    "Wi-Fi is on: «Left» is the time with it. Turn Wi-Fi off and the usual forecast comes back.": "Увімкнено Wi-Fi: «Залишилось» — час разом із ним. Вимкніть Wi-Fi, і повернеться звичайний прогноз.",
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
     "Temperature & humidity": "Температура і вологість",
@@ -413,7 +417,13 @@ class MoveSensorBlePanel extends HTMLElement {
   // learned its own current from a full discharge (method «counter», firmware 1.11.0+)
   _leftIsGuess(dl) {
     const m = dl && dl.attributes && dl.attributes.method;
+    if (m === "wifi") return !dl.attributes.wifi_learned;
     return !!m && !["trend", "empty", "counter", "charging", "after_charge"].includes(m);
+  }
+
+  // v1.37: Wi-Fi is on — «Left» is the time in this mode (hours, not weeks)
+  _leftWithWifi(dl) {
+    return !!dl && !!dl.attributes && dl.attributes.method === "wifi";
   }
 
   // v1.36.1: numbers older than 10 min — ask for new ones; they come when the sensor wakes up next
@@ -453,6 +463,8 @@ class MoveSensorBlePanel extends HTMLElement {
       ["One start", (v) => (v.start_s == null ? "—" : tr("{n} s", { n: num(v.start_s, 1) }))],
       ["Average current", (v) => (v.ma == null ? "—" : tr("{n} mA", { n: num(v.ma, 2) }))],
     ];
+    // v1.37 (firmware 1.12.0+): only when Wi-Fi was on in one of the discharges
+    if (cols.some(([, v]) => v.wifi_s >= 60)) rows.push(["With Wi-Fi", (v) => (v.wifi_s == null ? "—" : this._dur(v.wifi_s))]);
     for (const [name, get] of rows) {
       table.appendChild(this._el("div", { class: "vk", text: tr(name) }));
       for (const [, v] of cols) table.appendChild(this._el("div", { class: "vv", text: get(v) }));
@@ -461,7 +473,8 @@ class MoveSensorBlePanel extends HTMLElement {
     const asked = this._usageAsked && this._usageAsked === c.updated;
     const note = `${tr("Counted by the sensor, read {when}.", { when })} ` +
       (asked ? `${tr("New numbers come when it wakes up.")} ` : "") +
-      (c.learned ? tr("Discharges learned from: {n}.", { n: c.learned }) : tr("It learns the exact usage after the first full discharge."));
+      (c.learned ? tr("Discharges learned from: {n}.", { n: c.learned }) : tr("It learns the exact usage after the first full discharge.")) +
+      (c.wifi_ma ? ` ${tr("Wi-Fi takes {n} mA.", { n: num(c.wifi_ma, 0) })}` : "");
     return [this._el("h3", { text: tr("Usage") }), table, this._el("p", { class: "note", text: note })];
   }
 
@@ -476,7 +489,7 @@ class MoveSensorBlePanel extends HTMLElement {
     const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
     // v1.35.27: until the trend of the percent has 2 days the forecast is an estimate from the wake statistics: «≈»
     const est = this._leftIsGuess(dl) ? "≈ " : "";
-    lines.push(tr("Left {t}", { t: ob.charging || isNaN(d) ? "—" : est + dur(d * 86400) }));
+    lines.push(tr(this._leftWithWifi(dl) ? "Left with Wi-Fi {t}" : "Left {t}", { t: ob.charging || isNaN(d) ? "—" : est + dur(d * 86400) }));
     return lines;
   }
 
@@ -498,7 +511,10 @@ class MoveSensorBlePanel extends HTMLElement {
       ? tr("Since {when}, it was at {p} %. Used {u} %.", { when, p: Math.round(ob.start), u: ob.used })
       : tr("Since {when}.", { when });
     if (this._charged()) s += " " + tr("Charged. Left comes back an hour after the charger.");
-    if (this._leftIsGuess(this._st("battery_days_left")))
+    const dl = this._st("battery_days_left");
+    if (this._leftWithWifi(dl))
+      s += " " + tr("Wi-Fi is on: «Left» is the time with it. Turn Wi-Fi off and the usual forecast comes back.");
+    else if (this._leftIsGuess(dl))
       s += " " + tr("«Left» is an estimate for now: the exact forecast appears after 2 days on battery.");
     if (ob.approx) s += " " + tr("The exact charge time is unknown: counting from when the integration saw a charged battery.");
     return s;
@@ -1175,7 +1191,7 @@ class MoveSensorBlePanel extends HTMLElement {
     const lowLevel = low && !isNaN(parseFloat(low.state)) ? parseFloat(low.state) : 10;
     if (bat && !isNaN(parseFloat(bat.state)) && parseFloat(bat.state) <= lowLevel && !this._charging()) {
       const days = this._st("battery_days_left");
-      const d = days && !isNaN(parseFloat(days.state)) ? tr(" About {n} days left.", { n: Math.round(parseFloat(days.state)) }) : "";
+      const d = days && !isNaN(parseFloat(days.state)) && !this._leftWithWifi(days) ? tr(" About {n} days left.", { n: Math.round(parseFloat(days.state)) }) : "";
       items.push({ icon: "mdi:battery-alert-variant-outline", text: tr("Battery is at {n} %. Charge it soon.{d}", { n: Math.round(parseFloat(bat.state)), d }) });
     }
     // same rule as the integration's Repairs notice (ota.py silent_limit_min)

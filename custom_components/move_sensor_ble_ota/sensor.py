@@ -449,11 +449,12 @@ class LastMotionSensor(OtaEntity, SensorEntity):
 
 class BatteryDaysLeftSensor(OtaEntity, SensorEntity):
     """Прогноз: сколько суток до разряда — по току, который датчик выучил сам (прошивка 1.11.0+), или по тренду
-    Battery % с последней зарядки, а пока его нет — по статистике пробуждений (method: counter / trend / estimate)."""
+    Battery % с последней зарядки, а пока его нет — по статистике пробуждений (method: counter / trend / estimate).
+    v1.37: пока включён Wi-Fi — сколько датчик проработает в этом режиме (method: wifi)."""
 
     _attr_native_unit_of_measurement = "d"
     _attr_device_class = SensorDeviceClass.DURATION
-    _attr_suggested_display_precision = 0
+    _attr_suggested_display_precision = 1   # v1.37: с Wi-Fi остаются часы — «0 д» выглядел бы как пустая батарея
 
     def __init__(self, mgr) -> None:
         super().__init__(mgr, "battery_days_left", "Battery days left")

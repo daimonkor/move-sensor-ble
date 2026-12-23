@@ -5,6 +5,8 @@
 часть 1 — прошлый законченный разряд.
 Формат (little-endian): флаги (бит 0 — разряд есть), часы ×10 u16, запусков u24, секунд работы u24, % в начале,
 % сейчас, средний ток мА ×100 u16; у части 0 ещё разрядов u8, ток сна мкА u16, ток работы мА ×10 u16.
+Часть 2 (прошивка 1.12.0+) — Wi-Fi: флаги (бит 0 — этот разряд есть, бит 1 — прошлый), секунд с Wi-Fi за этот разряд u24,
+за прошлый u24, выученный ток Wi-Fi мА ×10 u16.
 0xFFFF — неизвестно.
 """
 
@@ -12,8 +14,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-SIZE = {0: 18, 1: 13}
-SHOWN = ("hours", "starts", "start_s", "start_pct", "pct", "ma")
+SIZE = {0: 18, 1: 13, 2: 9}
+SHOWN = ("hours", "starts", "start_s", "start_pct", "pct", "ma", "wifi_s")
 
 
 def _u(raw: bytes, at: int, size: int) -> int | None:
@@ -34,6 +36,7 @@ def decode(part: int, raw: bytes) -> dict | None:
         "starts": starts,
         "start_s": round(awake / starts, 1) if starts and awake is not None else None,
         "awake_h": round(awake / 3600, 1) if awake is not None else None,
+        "awake_s": awake,
         "start_pct": raw[9],
         "pct": raw[10],
         "ma": ma / 100 if ma else None,
@@ -44,6 +47,20 @@ def decode(part: int, raw: bytes) -> dict | None:
         out["sleep_ma"] = None if sleep_ua is None else sleep_ua / 1000
         out["awake_ma"] = None if awake_ma is None else awake_ma / 10
     return out if running or part == 0 else None
+
+
+def add_wifi(now: dict, last: dict | None, raw: bytes) -> None:
+    """Часть 2: время с Wi-Fi у этого и прошлого разряда и выученный ток Wi-Fi. Минуты с Wi-Fi — не «запуски»:
+    из длительности одного запуска их вычитаем."""
+    if len(raw) < SIZE[2]:
+        return
+    ma = _u(raw, 7, 2)
+    now["wifi_ma"] = None if ma is None else ma / 10
+    for d, bit, at in ((now, 1, 1), (last, 2, 4)):
+        if d and raw[0] & bit:
+            d["wifi_s"] = _u(raw, at, 3)
+            if d["starts"] and d["awake_s"] is not None and d["wifi_s"]:
+                d["start_s"] = round(max(0, d["awake_s"] - d["wifi_s"]) / d["starts"], 1)
 
 
 def _iso(ts: float | None) -> str | None:
@@ -57,8 +74,9 @@ def info(now: dict, last: dict | None, cycle: dict, at: float | None) -> dict:
         "learned": now["learned"],
         "sleep_ma": now["sleep_ma"],
         "awake_ma": now["awake_ma"],
-        "now": {k: now[k] for k in SHOWN} if now["running"] else None,
-        "last": {k: last[k] for k in SHOWN} if last else None,
+        "wifi_ma": now.get("wifi_ma"),
+        "now": {k: now.get(k) for k in SHOWN} if now["running"] else None,
+        "last": {k: last.get(k) for k in SHOWN} if last else None,
     }
     days = cycle.get("days")
     # даты — только того же самого разряда: длительность по HA и по датчику сходится

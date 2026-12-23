@@ -259,10 +259,12 @@ def _forecast_mgr(since, hist, counter=None):
         utc_from_timestamp=lambda ts: _dt.datetime.fromtimestamp(ts, _dt.timezone.utc))
     ns = _class_methods(OTA, "OtaManager", {"battery_forecast"},
                         {"dt_util": dt_util, "AFTER_CHARGE_HIDE_S": 3600, "TREND_SKIP_AFTER_CHARGE_S": 6 * 3600,
-                         "TREND_MIN_DAYS": 2.0, "BATTERY_EMPTY_PCT": 2, "COUNTER_FRESH_S": 3 * 86400})
+                         "TREND_MIN_DAYS": 2.0, "BATTERY_EMPTY_PCT": 2, "COUNTER_FRESH_S": 3 * 86400, "WIFI_MA": 60.0})
 
     class M:
         charging = False
+        service_state = "off"
+        EST_ACTIVE_MA = 35.0
         counter_supported = counter is not None
         bat_counter = counter or {}
         applied = {"battery_capacity": 920}
@@ -311,6 +313,24 @@ def test_forecast_takes_the_current_the_sensor_has_learned():
         assert _forecast_mgr(since, hist, c)[0].battery_forecast()["method"] == "trend"
 
 
+def test_forecast_with_wifi_on_is_the_time_in_this_mode():
+    since = 10_000_000.0 - 3 * 86400
+    m, _ = _forecast_mgr(since, [])
+    m.service_state = "wifi"
+    f = m.battery_forecast()
+    assert f["method"] == "wifi" and not f["wifi_learned"]
+    assert f["days_left"] == round(892 / 95 / 24, 3)              # 35 + 60 mA: 9.4 hours
+    m, _ = _forecast_mgr(since, [], {"now": {"learned": 2, "ma": 1.2, "awake_ma": 30.0, "wifi_ma": 90.0}, "at": 0})
+    m.service_state = "own_ap"
+    f = m.battery_forecast()
+    assert f["wifi_learned"] and f["days_left"] == round(892 / 120 / 24, 3)
+    m.service_state = "off"
+    assert m.battery_forecast()["method"] != "wifi"
+    m, _ = _forecast_mgr(10_000_000.0 - 600, [])                 # the first hour after a charge: still nothing
+    m.service_state = "wifi"
+    assert m.battery_forecast()["method"] == "after_charge"
+
+
 BATCOUNTER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "batcounter.py")
 
 
@@ -326,10 +346,12 @@ def test_battery_counter_answers_of_the_firmware():
     # bytes made by the lambda of esphome/move_sensor_ble/base.yaml (set_battery_counter_callback)
     bc = _batcounter()
     now = bc.decode(0, bytes.fromhex("014c018f010038060064617b00018702be01"))
-    assert now == {"running": True, "hours": 33.2, "starts": 399, "start_s": 4.0, "awake_h": 0.4, "start_pct": 100,
+    assert now == {"running": True, "hours": 33.2, "starts": 399, "start_s": 4.0, "awake_h": 0.4, "awake_s": 1592,
+                    "start_pct": 100,
                    "pct": 97, "ma": 1.23, "learned": 1, "sleep_ma": 0.647, "awake_ma": 44.6}
     last = bc.decode(1, bytes.fromhex("01b11b3c2100ec840064037e00"))
-    assert last == {"running": True, "hours": 708.9, "starts": 8508, "start_s": 4.0, "awake_h": 9.5, "start_pct": 100,
+    assert last == {"running": True, "hours": 708.9, "starts": 8508, "start_s": 4.0, "awake_h": 9.5, "awake_s": 34028,
+                    "start_pct": 100,
                     "pct": 3, "ma": 1.26}
     # a sensor that has just been flashed: nothing counted, nothing learned
     empty = bc.decode(0, bytes.fromhex("0000000000000000000000ffff00ffffffff"))
@@ -349,8 +371,22 @@ def test_battery_counter_for_the_panel_takes_dates_only_of_the_same_discharge():
     assert "since" not in bc.info(now, last, {**cycle, "days": 12.0}, 5_000_000)["last"]   # another discharge
     assert "since" not in bc.info(now, last, {}, 5_000_000)["last"]
     empty = bc.decode(0, bytes.fromhex("0000000000000000000000ffff00ffffffff"))
-    assert bc.info(empty, None, {}, None) == {"updated": None, "learned": 0, "sleep_ma": None, "awake_ma": None,
+    assert bc.info(empty, None, {}, None) == {"updated": None, "learned": 0, "sleep_ma": None, "awake_ma": None, "wifi_ma": None,
                                               "now": None, "last": None}
+
+
+def test_battery_counter_wifi_part():
+    bc = _batcounter()
+    now = bc.decode(0, bytes.fromhex("014c018f010038060064617b00018702be01"))
+    last = bc.decode(1, bytes.fromhex("01b11b3c2100ec840064037e00"))
+    awake, starts, before = now["awake_s"], now["starts"], last["start_s"]
+    bc.add_wifi(now, last, bytes.fromhex("03") + (600).to_bytes(3, "little") + bytes(3) + (785).to_bytes(2, "little"))
+    assert now["wifi_s"] == 600 and last["wifi_s"] == 0 and now["wifi_ma"] == 78.5
+    assert now["start_s"] == round((awake - 600) / starts, 1) and last["start_s"] == before
+    info = bc.info(now, last, {}, 5_000_000)
+    assert info["wifi_ma"] == 78.5 and info["now"]["wifi_s"] == 600
+    bc.add_wifi(now, None, bytes.fromhex("01" + "000000" * 2 + "ffff"))        # not learned yet, no last discharge
+    assert now["wifi_ma"] is None
 
 
 def test_battery_counter_is_read_once_a_day_and_after_a_charge():

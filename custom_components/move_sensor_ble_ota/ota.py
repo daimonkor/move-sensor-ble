@@ -181,6 +181,8 @@ FLAG_CHARGING = 0x80
 MOTION_MASK_190 = 0x7F
 CHARGING_FW = (1, 9, 0)
 COUNTER_FW = (1, 11, 0)    # v1.36: счётчик расхода батареи (li_battery counter)
+COUNTER_WIFI_FW = (1, 12, 0)   # v1.37: в счётчике есть Wi-Fi: время и выученный ток
+WIFI_MA = 60.0             # v1.37: ток Wi-Fi, пока датчик его не выучил (wifi_load_ma в прошивке)
 SMOOTH_CLIMATE_FW = (1, 10, 2)   # 1.10.2: интервал климата растёт плавно с падением заряда (раньше сразу x4)
 BAT_LOW_CLIMATE_MULT = 4         # как в прошивке (move_sensor_rtc.h)
 BAT_LOW_CLIMATE_MAX_MIN = 15.0   # растянутый интервал не длиннее 15 мин (если сам не длиннее)
@@ -1695,6 +1697,12 @@ class OtaManager:
         sv = fw_semver(self.firmware_version)
         return bool(sv) and tuple(int(x) for x in sv.split(".")) >= COUNTER_FW
 
+    @property
+    def counter_has_wifi(self) -> bool:
+        """v1.37: прошивка 1.12.0+ отдаёт часть 2 счётчика (старая ответила бы на неё частью 1)."""
+        sv = fw_semver(self.firmware_version)
+        return bool(sv) and tuple(int(x) for x in sv.split(".")) >= COUNTER_WIFI_FW
+
     def _counter_due(self) -> bool:
         """v1.36: счётчик расхода читаем раз в 3 часа и после снятия с зарядки (итог разряда): одно короткое
         подключение. При любом другом подключении он читается заодно. Не вышло — ещё раз через час;
@@ -2496,6 +2504,13 @@ class OtaManager:
             return {**info, "days_left": None, "method": "after_charge", "rate_pct_per_day": None,
                     "note": "после зарядки — прогноз через час"}
         bc, rem, cap = self.bat_counter.get("now") or {}, self.battery_remaining_mah(), self.applied.get("battery_capacity")
+        if self.service_state != "off" and rem is not None:
+            # v1.37: с Wi-Fi датчик не спит — расход в десятки раз больше, «Осталось» — время в этом режиме
+            wifi, awake = bc.get("wifi_ma"), bc.get("awake_ma")
+            ma = (awake or self.EST_ACTIVE_MA) + (wifi or WIFI_MA)
+            return {**info, "rate_pct_per_day": -round(ma * 2400 / float(cap), 2) if cap else None, "method": "wifi",
+                    "days_left": round(rem / (ma * 24), 3), "wifi_learned": bool(wifi),
+                    "note": f"включён Wi-Fi: {round(ma)} мА ({'выучено датчиком' if wifi else 'оценка'})"}
         if (self.counter_supported and bc.get("learned") and bc.get("ma") and cap and rem is not None
                 and dt_util.utcnow().timestamp() - self.bat_counter["at"] < COUNTER_FRESH_S):
             # v1.36: датчик выучил свой средний ток по разрядам — точнее тренда % и не нужно ждать 2 суток
@@ -2658,11 +2673,12 @@ class OtaManager:
         low = float(low) if low is not None else 10.0
         if pct is not None:
             days = (self.battery_forecast() or {}).get("days_left")
+            days = round(days, 1) if days is not None else None   # v1.37: с Wi-Fi — доли суток
             if self.charging:
                 self._set_issue("battery_low", False)
             elif pct <= low:
                 self._set_issue("battery_low", True, pct=round(pct), level=round(low),
-                                days=f"{round(days)}" if days is not None else "?")
+                                days=f"{days if days < 1 else round(days):g}" if days is not None else "?")
             elif pct >= low + 5:
                 self._set_issue("battery_low", False)
         silent = False
@@ -3299,7 +3315,7 @@ class OtaManager:
         if not self.counter_supported:
             return
         got: list[dict | None] = []
-        for part in (0, 1):
+        for part in (0, 1, 2) if self.counter_has_wifi else (0, 1):
             try:
                 rsp = await command(bytes([CMD_BATTERY_COUNTER, part]), timeout=3.0)
             except asyncio.TimeoutError:
@@ -3307,6 +3323,10 @@ class OtaManager:
             if rsp[1] != 0:
                 _LOGGER.warning("%s: battery counter status %d", self.name, rsp[1])
                 return
+            if part == 2:
+                if got[0]:
+                    batcounter.add_wifi(got[0], got[1], rsp[2:])
+                break
             got.append(batcounter.decode(part, rsp[2:]))
         if got[0] is None:
             return
