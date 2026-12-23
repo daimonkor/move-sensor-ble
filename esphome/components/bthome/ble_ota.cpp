@@ -57,6 +57,7 @@ enum : uint8_t {
   CMD_GET_BATTERY = 0x15,   // 1.6.0: ёмкость (мА·ч) и порог «низкого» заряда (%) для li_battery
   CMD_SET_BATTERY = 0x16,
   CMD_DIAG_LOG = 0x17,      // 1.10.0: запись журнала сбоев питания
+  CMD_BATTERY_COUNTER = 0x18,   // 1.11.0: счётчик расхода батареи (li_battery counter)
   RSP_ACK = 0x84,
 };
 
@@ -691,6 +692,15 @@ void BleOta::handle_command_() {
         this->reply_(r, 4 + DIAG_LOG_SZ);
       else
         this->reply_(r, 4);
+      break;
+    }
+    // 1.11.0: счётчик расхода. Запрос [0x18, part], ответ [0x98, статус, до 18 байт] - минимальный MTU (20)
+    case CMD_BATTERY_COUNTER: {
+      r[0] = 0x98;
+      r[1] = this->state_ == ST_IDLE ? ST_NOT_AUTH : (this->battery_counter_cb_ ? ST_OK : ST_STATE);
+      uint8_t n = 0;
+      if (r[1] == ST_OK) n = this->battery_counter_cb_(len >= 2 ? c[1] : 0, r + 2);
+      this->reply_(r, 2 + n);
       break;
     }
     case CMD_BEGIN: {

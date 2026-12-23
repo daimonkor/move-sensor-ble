@@ -29,7 +29,7 @@
 substitutions:
   # Версия прошивки (2026-11-16, 1.4.0): её показывает интеграция HA рядом с номером сборки, она же в
   # move_sensor_ble/CHANGELOG.md. Поднимает tools/changelog.py release X.Y.Z (руками — тоже здесь).
-  fw_version: "1.10.5"
+  fw_version: "1.11.0"
   # Значения по умолчанию — их переопределяет файл датчика в корне esphome/
   # (move-sensor-ble-<Device ID>.yaml: name, friendly_name, mac_suffix: "false").
   name: move-sensor-ble
@@ -123,6 +123,37 @@ esphome:
               id(identify_left) = sec * 2;   // полсекунды на вспышку
               id(identify_blink).execute();
             });
+            // 1.11.0: счётчик расхода (li_battery counter) по BLE, команда 0x18. Числа little-endian:
+            // флаги (бит 0 — разряд есть), часы ×10 u16, запусков u24, секунд работы u24, % в начале, % сейчас,
+            // средний ток, мА ×100 u16 (0xFFFF — неизвестен); у части 0 ещё выученное: разрядов u8,
+            // ток сна, мкА u16, ток работы, мА ×10 u16
+            id(bth_ota).set_battery_counter_callback([](uint8_t part, uint8_t *o) -> uint8_t {
+              const auto &c = part ? id(bat).last_discharge() : id(bat).discharge();
+              uint8_t n = 0;
+              auto put = [&](float v, uint8_t bytes) {
+                const float top = (float) ((1UL << (8 * bytes)) - 2);   // 0xFFFF… = неизвестно
+                const uint32_t x = std::isnan(v) ? 0xFFFFFFFFu : (uint32_t) lroundf(v < 0 ? 0 : (v > top ? top : v));
+                for (uint8_t k = 0; k < bytes; k++) o[n++] = (uint8_t) (x >> (8 * k));
+              };
+              const bool on = c.running();
+              const float h = on ? c.hours() : 0;
+              float ma = part ? NAN : id(bat).average_ma();
+              if (part && h > 0) ma = (c.p0 - c.p) / 100 * id(bat_capacity).state / h;
+              put(on ? 1 : 0, 1);
+              put(h * 10, 2);
+              put(on ? c.wakes : 0, 3);
+              put(on ? c.awake_h() * 3600 : 0, 3);
+              put(on ? c.p0 : 0, 1);
+              put(on ? c.p : 0, 1);
+              put(ma * 100, 2);
+              if (part == 0) {
+                const auto &l = id(bat).learned();
+                put(l.cycles > 254 ? 254 : l.cycles, 1);
+                put(l.cycles ? l.sleep_ma * 1000 : NAN, 2);
+                put(l.cycles ? l.awake_ma * 10 : NAN, 2);
+              }
+              return n;
+            });
             // быстрый тест по BLE (команда 0x13): просыпаться раз в 30 с, выключится сам через N мин
             id(bth_ota).set_test_mode_callback([](uint8_t minutes, uint16_t tx_ms) {
               ms::test_until_ms = minutes ? ms::now_ms() + (int64_t) minutes * 60000 : 0;
@@ -187,7 +218,7 @@ external_components:
       path: components
     components: [bthome]
   # 1.5.0: батарея — библиотека li_battery (github.com/daimonkor/esphome-li-battery), версия по тегу
-  - source: github://daimonkor/esphome-li-battery@v1.3.0   # 1.9.2: v1.3.0 — после полной зарядки 100 % держится 6 ч и плавно сходится к кривой, «зарядка» больше не включается сама после снятия; 1.9.1: v1.2.1 — зарядка снимается, когда замеры 10 мин не доходят до верха (4.195 В); 1.9.0: charge_detect
+  - source: github://daimonkor/esphome-li-battery@v1.4.0   # 1.11.0: v1.4.0 — счётчик расхода (counter:); 1.9.2: v1.3.0 — после полной зарядки 100 % держится 6 ч и плавно сходится к кривой, «зарядка» больше не включается сама после снятия; 1.9.1: v1.2.1 — зарядка снимается, когда замеры 10 мин не доходят до верха (4.195 В); 1.9.0: charge_detect
     components: [li_battery]
   # 1.7.0: своя точка доступа — библиотека ap_portal (github.com/daimonkor/esphome-ap-portal):
   # точка рядом с роутером в сервисном режиме, DNS, окно «Войти в сеть», попап «Wi-Fi роутера».
@@ -380,6 +411,12 @@ li_battery:
   # 1.9.0: на зарядке ли (пина статуса зарядника нет) — по напряжению покоя: скачок вверх
   # или >= 4.165 В, пока не пойдёт вниз. Флаг уходит в HA битом 7 байта motion_count своего блока.
   charge_detect: true
+  # 1.11.0: расход считается по времени сна и работы (датчика тока нет) и уточняется после каждого разряда.
+  # Токи — только начальные: сон 44 мкА плата + PIR + делитель, работа — ядро и реклама BLE.
+  # Wi-Fi сервисного режима добавляется сверху: set_load() в service_enter / service_exit.
+  counter:
+    sleep_current: 70uA
+    awake_current: 35mA
   low: bat_low_level              # 1.6.0: настройка (%), снимается на 5 % выше
   critical: 3.30                  # защита банки — только в прошивке (1.10.3: было 3.50)
   resume: 3.45                    # (1.10.3: было 3.65)
@@ -1555,6 +1592,7 @@ script:
     then:
       - lambda: |-
           id(service_mode) = true;
+          id(bat).set_load(60);             // 1.11.0: Wi-Fi и точка доступа, мА сверх обычной работы
           id(diag_save).execute(9, 0, 0);   // 1.10.0: журнал сбоев питания - сервисный режим
           // счётчик включений переключателя для сброса Wi-Fi (RTC, переживает сон)
           const int64_t now = ms::now_ms();
@@ -1618,6 +1656,7 @@ script:
     then:
       - lambda: |-
           id(service_mode) = false;
+          id(bat).set_load(0);
           ESP_LOGI("ms", "service mode OFF");
           // v1.15.3: сказать HA «ухожу» (DisconnectRequest), иначе HA ждёт таймаут ~1,5 мин и
           // держит Link = Wi-Fi. Сокет сервера не закрываем (on_shutdown закрыл бы его до перезагрузки).

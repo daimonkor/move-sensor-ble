@@ -25,6 +25,9 @@
 //       (set_wifi_reset_callback); нет колбэка -> st 10.
 //     0x14 IDENTIFY seconds:u8 (после авторизации) -> 0x94 st                       (2026-11-15)
 //       Мигать светодиодом seconds с (0 = 5 с), чтобы найти датчик физически. Колбэк из YAML.
+//     0x18 BATTERY_COUNTER part:u8 (после авторизации) -> 0x98 st + до 18 байт         (1.11.0, 2026-12-23)
+//       Счётчик расхода (li_battery counter): part 0 — разряд с последней зарядки и выученные токи,
+//       part 1 — прошлый законченный разряд. Поля собирает YAML (set_battery_counter_callback).
 //     0x13 TEST_MODE minutes:u8 [tx_window_ms:u16] (после авторизации) -> 0x93 st minutes  (2026-11-14)
 //       tx_window_ms (необязательно, 0 = как в прошивке): окно рекламы после пакета на время теста
 //       Быстрый тест: без движения просыпаться раз в 30 с, а не по Climate interval; само
@@ -107,6 +110,11 @@ class BleOta : public Component {
   void set_wifi_reset_callback(std::function<void()> cb) { this->wifi_reset_cb_ = std::move(cb); }
   void set_test_mode_callback(std::function<void(uint8_t, uint16_t)> cb) { this->test_mode_cb_ = std::move(cb); }
   void set_identify_callback(std::function<void(uint8_t)> cb) { this->identify_cb_ = std::move(cb); }
+  // 1.11.0: счётчик расхода батареи (li_battery counter), команда 0x18: YAML пишет в out до 18 байт
+  // части part (0 — этот разряд, 1 — прошлый) и возвращает их число
+  void set_battery_counter_callback(std::function<uint8_t(uint8_t, uint8_t *)> cb) {
+    this->battery_counter_cb_ = std::move(cb);
+  }
   // номер правки настроек (v1.15, 2026-11-16): хук фиксирует отложенную правку (+1) и отдаёт текущий
   // номер; уходит 18-м байтом в ответе GET/SET настроек. Логика (NVS, сущность, реклама) — в YAML.
   void set_rev_hook(std::function<uint8_t()> cb) { this->rev_hook_ = std::move(cb); }
@@ -193,6 +201,7 @@ class BleOta : public Component {
   std::function<uint8_t()> rev_hook_;
   std::function<void(uint8_t, uint16_t)> test_mode_cb_;
   std::function<void(uint8_t)> identify_cb_;
+  std::function<uint8_t(uint8_t, uint8_t *)> battery_counter_cb_;
   int min_battery_{30};
   int battery_pct_{-1};
 
