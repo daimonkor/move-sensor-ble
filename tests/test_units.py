@@ -221,6 +221,27 @@ def test_on_battery_resets_when_unplugged():
     assert info["days"] == 2.0 and m.on_battery_since().timestamp() == 1_200_000
 
 
+def test_rise_after_wifi_or_a_reboot_is_not_a_charge():
+    ns = _class_methods(OTA, "OtaManager", {"_charge_rise"}, {"REBOUND_S": 3600, "REBOUND_PCT": 5})
+    m = types.SimpleNamespace(last_pct=None, _rebound=None)
+
+    def packet(pct, ts, loaded=False):
+        r = ns["_charge_rise"](m, pct, ts, loaded)
+        m.last_pct = pct
+        return r
+
+    assert not packet(89, 0)
+    assert packet(90, 60)                                       # no load before: a charger
+    assert not packet(87, 100, True) and not packet(87, 400, True)
+    assert not packet(89, 500)                                  # 2026-12-23: Wi-Fi off, 87 -> 89 %
+    assert not packet(91, 900) and not packet(92, 1000)
+    assert packet(93, 1100)                                     # 6 % above the lowest: a charger after all
+    assert not packet(90, 10_000, True)                         # a reboot
+    assert packet(91, 10_000 + 3600)                            # an hour later a rise is a charger again
+    assert not packet(80, 20_000, True) and packet(86, 20_100)  # charged while it was off
+    assert not any(packet(50 + k, 30_000 + 600 * k, True) for k in range(6)) and packet(56, 33_600, True)   # on a charger with Wi-Fi
+
+
 def test_on_battery_old_firmware_counts_a_rise_as_charge():
     m, packet, _ = _ob_mgr(charging_supported=False)
     packet(50, at=1_000_000)

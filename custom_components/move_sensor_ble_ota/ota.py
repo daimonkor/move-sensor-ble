@@ -354,6 +354,8 @@ CHARGE_HOLD_S = 30 * 60          # «заряжается» держится с�
 BATTERY_EMPTY_PCT = 2          # <= 2 % — «села»: Осталось 0
 TREND_MIN_DAYS = 2.0              # тренд % считаем от стольких суток; до этого «Осталось» — оценка (в панели «≈»)
 TREND_SKIP_AFTER_CHARGE_S = 6 * 3600   # первые 6 ч после зарядки напряжение оседает: это не расход
+REBOUND_S = 3600                 # v1.37.1: столько после Wi-Fi или перезагрузки небольшой рост % — отскок напряжения, не зарядка
+REBOUND_PCT = 5                  # ... не больше стольких % от самой низкой точки
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
 COUNTER_EVERY_S = 3 * 3600    # v1.36.2: было 24 ч; v1.36: как часто читать счётчик расхода, если других подключений нет
 COUNTER_ASK_S = 600            # v1.36.1: по просьбе панели — не чаще
@@ -890,6 +892,7 @@ class OtaManager:
         self.on_battery: dict = {}                 # {"since", "pct", "approx", "charging_since"}
         # итог прошлого цикла разряда: {"since","end","start_pct","end_pct","days"} — для прогноза, пока нет своего тренда
         self.last_cycle: dict = {}
+        self._rebound: list | None = None         # v1.37.1: [когда последний раз была нагрузка, самый низкий % с тех пор]
         self.charge_last_ts: float = 0.0           # когда последний раз видели признак зарядки: флаг датчика или рост %
         self.last_pct = None                       # % прошлого пакета
         self._chg_eff = False                      # «на зарядке» на прошлом пакете (флаг или рост %)
@@ -1208,6 +1211,22 @@ class OtaManager:
         if days >= 1.0 and sp - end_pct >= 5:
             self.last_cycle = {"since": since, "end": round(end_ts), "start_pct": sp, "end_pct": end_pct,
                                "days": round(days, 2)}
+
+    def _charge_rise(self, pct, ts: float, loaded: bool) -> bool:
+        """Рост % — признак зарядки. v1.37.1: но не после Wi-Fi и не после перезагрузки: нагрузка просаживает
+        напряжение, без неё оно возвращается (23.12: 87 -> 89 % при выключении Wi-Fi приняли за зарядку)."""
+        last = self.last_pct
+        rb = self._rebound
+        if rb and ts - rb[0] >= REBOUND_S:
+            rb = self._rebound = None
+        if loaded:   # самая низкая точка — за всё время с Wi-Fi: на зарядке с Wi-Fi % уйдёт от неё вверх
+            low = [x for x in (pct, last, rb[1] if rb else None) if x is not None]
+            rb = self._rebound = [ts, min(low)]
+        if last is None or pct < last + 1:
+            if rb:
+                rb[1] = min(rb[1], pct)
+            return False
+        return not (rb and pct <= rb[1] + REBOUND_PCT)
 
     def _track_on_battery(self, pct, now: datetime, was_charging: bool) -> None:
         """v1.34: с какого момента датчик работает от батареи. Сброс — когда датчик снят с зарядки
@@ -2409,7 +2428,8 @@ class OtaManager:
         if pct is not None:
             volt = parsed.get("voltage")
             # признаки зарядки: рост %, флаг датчика, напряжение на уровне зарядника (CV ~4.20 В, покой после снятия 4.15-4.18)
-            if (self.last_pct is not None and pct >= self.last_pct + 1) or (self.charging_flag and self.charging_supported) \
+            rise = self._charge_rise(pct, now.timestamp(), bool(parsed.get("service")) or rebooted)
+            if rise or (self.charging_flag and self.charging_supported) \
                     or (volt is not None and volt >= CHARGE_CV_V):
                 self.charge_last_ts = now.timestamp()
             self.last_pct = pct
