@@ -29,7 +29,8 @@
 substitutions:
   # Версия прошивки (2026-11-16, 1.4.0): её показывает интеграция HA рядом с номером сборки, она же в
   # move_sensor_ble/CHANGELOG.md. Поднимает tools/changelog.py release X.Y.Z (руками — тоже здесь).
-  fw_version: "1.11.0"
+  fw_version: "1.12.0"
+  wifi_load_ma: "60"   # 1.12.0: ток Wi-Fi и точки доступа до первого выученного разряда, мА
   # Значения по умолчанию — их переопределяет файл датчика в корне esphome/
   # (move-sensor-ble-<Device ID>.yaml: name, friendly_name, mac_suffix: "false").
   name: move-sensor-ble
@@ -127,8 +128,10 @@ esphome:
             // флаги (бит 0 — разряд есть), часы ×10 u16, запусков u24, секунд работы u24, % в начале, % сейчас,
             // средний ток, мА ×100 u16 (0xFFFF — неизвестен); у части 0 ещё выученное: разрядов u8,
             // ток сна, мкА u16, ток работы, мА ×10 u16
+            // 1.12.0: часть 2 — Wi-Fi: флаги (бит 0 — этот разряд есть, бит 1 — прошлый есть), секунд с Wi-Fi за этот
+            // разряд u24, за прошлый u24, выученный ток Wi-Fi, мА ×10 u16 (0xFFFF — ещё не выучен)
             id(bth_ota).set_battery_counter_callback([](uint8_t part, uint8_t *o) -> uint8_t {
-              const auto &c = part ? id(bat).last_discharge() : id(bat).discharge();
+              const auto &c = part == 1 ? id(bat).last_discharge() : id(bat).discharge();
               uint8_t n = 0;
               auto put = [&](float v, uint8_t bytes) {
                 const float top = (float) ((1UL << (8 * bytes)) - 2);   // 0xFFFF… = неизвестно
@@ -136,6 +139,15 @@ esphome:
                 for (uint8_t k = 0; k < bytes; k++) o[n++] = (uint8_t) (x >> (8 * k));
               };
               const bool on = c.running();
+              if (part == 2) {
+                const auto &was = id(bat).last_discharge();
+                const float k = id(bat).learned().load_k;
+                put((on ? 1 : 0) | (was.running() ? 2 : 0), 1);
+                put(on ? c.load_h() * 3600 : 0, 3);
+                put(was.running() ? was.load_h() * 3600 : 0, 3);
+                put(k == 1 ? NAN : k * ${wifi_load_ma} * 10, 2);   // ровно 1 — Wi-Fi ещё не был ни в одном разряде
+                return n;
+              }
               const float h = on ? c.hours() : 0;
               float ma = part ? NAN : id(bat).average_ma();
               if (part && h > 0) ma = (c.p0 - c.p) / 100 * id(bat_capacity).state / h;
@@ -218,13 +230,13 @@ external_components:
       path: components
     components: [bthome]
   # 1.5.0: батарея — библиотека li_battery (github.com/daimonkor/esphome-li-battery), версия по тегу
-  - source: github://daimonkor/esphome-li-battery@v1.5.0   # 1.11.0: v1.5.0 — счётчик расхода (counter:); 1.9.2: v1.3.0 — после полной зарядки 100 % держится 6 ч и плавно сходится к кривой, «зарядка» больше не включается сама после снятия; 1.9.1: v1.2.1 — зарядка снимается, когда замеры 10 мин не доходят до верха (4.195 В); 1.9.0: charge_detect
+  - source: github://daimonkor/esphome-li-battery@v1.6.0   # 1.12.0: v1.6.0 — ток Wi-Fi тоже выучивается, счёт не откатывается при перезагрузке; 1.11.0: v1.5.0 — счётчик расхода (counter:); 1.9.2: v1.3.0 — после полной зарядки 100 % держится 6 ч и плавно сходится к кривой, «зарядка» больше не включается сама после снятия; 1.9.1: v1.2.1 — зарядка снимается, когда замеры 10 мин не доходят до верха (4.195 В); 1.9.0: charge_detect
     components: [li_battery]
   # 1.7.0: своя точка доступа — библиотека ap_portal (github.com/daimonkor/esphome-ap-portal):
   # точка рядом с роутером в сервисном режиме, DNS, окно «Войти в сеть», попап «Wi-Fi роутера».
   # Закреплена на теге релиза v0.2.0 (убраны режимы лендинга page/gate, у датчика redirect; v0.1.6 — откат на последнюю рабочую сеть при смене роутера во время обрыва; v0.1.5 — попап стирает и имя сети; v0.1.4 — ap_raise; v0.1.3 — диагностика; v0.1.2 — защита API): сборка повторяемая, правка библиотеки попадает в датчик
   # только сменой этой строки (и видна интеграции HA как изменение файлов прошивки).
-  - source: github://daimonkor/esphome-ap-portal@v0.2.1
+  - source: github://daimonkor/esphome-ap-portal@v0.3.0
     components: [ap_portal]
 
 logger:
@@ -1592,7 +1604,7 @@ script:
     then:
       - lambda: |-
           id(service_mode) = true;
-          id(bat).set_load(60);             // 1.11.0: Wi-Fi и точка доступа, мА сверх обычной работы
+          id(bat).set_load(${wifi_load_ma});   // 1.11.0: Wi-Fi и точка доступа, мА сверх обычной работы (1.12.0: начальное, дальше выучивается)
           id(diag_save).execute(9, 0, 0);   // 1.10.0: журнал сбоев питания - сервисный режим
           // счётчик включений переключателя для сброса Wi-Fi (RTC, переживает сон)
           const int64_t now = ms::now_ms();
