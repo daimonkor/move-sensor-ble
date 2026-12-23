@@ -448,8 +448,8 @@ class LastMotionSensor(OtaEntity, SensorEntity):
 
 
 class BatteryDaysLeftSensor(OtaEntity, SensorEntity):
-    """Прогноз: сколько суток до разряда — по тренду Battery % с последней зарядки, а пока тренда
-    нет — по оценке расхода из статистики пробуждений (attribute method: trend / estimate)."""
+    """Прогноз: сколько суток до разряда — по току, который датчик выучил сам (прошивка 1.11.0+), или по тренду
+    Battery % с последней зарядки, а пока его нет — по статистике пробуждений (method: counter / trend / estimate)."""
 
     _attr_native_unit_of_measurement = "d"
     _attr_device_class = SensorDeviceClass.DURATION
@@ -488,6 +488,9 @@ class OnBatterySinceSensor(OtaEntity, SensorEntity):
         info = self.mgr.on_battery_info()
         info.pop("since", None)
         info.pop("days", None)   # меняется каждую минуту — в истории не нужно, панель считает сама
+        counter = self.mgr.battery_counter_info()   # v1.36, прошивка 1.11.0+: запуски, их длительность, прошлый разряд
+        if counter:
+            info["counter"] = counter
         return info
 
 

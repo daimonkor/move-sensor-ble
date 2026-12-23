@@ -34,8 +34,9 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import fwnotes, powerlog
+from . import batcounter, fwnotes, powerlog
 from .const import (
+    CMD_BATTERY_COUNTER,
     CMD_DIAG_LOG,
     CMD_ABORT,
     CONF_SILENT_AFTER,
@@ -179,6 +180,7 @@ FLAG_ROUTER = 0x4000
 FLAG_CHARGING = 0x80
 MOTION_MASK_190 = 0x7F
 CHARGING_FW = (1, 9, 0)
+COUNTER_FW = (1, 11, 0)    # v1.36: счётчик расхода батареи (li_battery counter)
 SMOOTH_CLIMATE_FW = (1, 10, 2)   # 1.10.2: интервал климата растёт плавно с падением заряда (раньше сразу x4)
 BAT_LOW_CLIMATE_MULT = 4         # как в прошивке (move_sensor_rtc.h)
 BAT_LOW_CLIMATE_MAX_MIN = 15.0   # растянутый интервал не длиннее 15 мин (если сам не длиннее)
@@ -351,6 +353,9 @@ BATTERY_EMPTY_PCT = 2          # <= 2 % — «села»: Осталось 0
 TREND_MIN_DAYS = 2.0              # тренд % считаем от стольких суток; до этого «Осталось» — оценка (в панели «≈»)
 TREND_SKIP_AFTER_CHARGE_S = 6 * 3600   # первые 6 ч после зарядки напряжение оседает: это не расход
 AFTER_CHARGE_HIDE_S = 3600   # «Осталось» скрыто первый час после снятия с зарядки
+COUNTER_EVERY_S = 24 * 3600   # v1.36: как часто читать счётчик расхода, если других подключений нет
+COUNTER_RETRY_S = 3600        # не вышло подключиться — следующая попытка не раньше
+COUNTER_FRESH_S = 3 * 86400   # для прогноза берём ток, прочитанный не раньше
 
 class OtaError(Exception):
     """Ошибка, после которой повторять в следующее окно бессмысленно."""
@@ -843,6 +848,9 @@ class OtaManager:
         # --- журнал сбоев питания (v1.31, прошивка 1.10.0+): последние 8 записей, новые — первыми
         self.power_log: list[dict] = []
         self.power_log_total: int | None = None   # сколько записей датчик сделал всего (None — ещё не читали)
+        # v1.36: счётчик расхода (прошивка 1.11.0): {"now": {...}, "last": {...}, "at": unix-время чтения}
+        self.bat_counter: dict = {}
+        self._counter_try = 0.0   # когда датчик последний раз пробовали спросить (unix-время)
         self._seen_before: datetime | None = None  # время предыдущего пакета (до текущего)
         self._reboot_gap: tuple[str | None, str] | None = None   # последний пакет до перезагрузки / первый после
         # --- v1.32: отчёт о сбое и тест питания
@@ -957,6 +965,7 @@ class OtaManager:
         self._need_diag = self.diag is None
         self.power_log = list(data.get("power_log") or [])
         self.power_log_total = data.get("power_log_total")
+        self.bat_counter = data.get("bat_counter") or {}
         self.power_report = data.get("power_report") or {}
         self.power_test = data.get("power_test") or {}
         if self.power_test.get("state") in ("pending", "running"):   # Home Assistant перезапустили посреди теста
@@ -1039,6 +1048,7 @@ class OtaManager:
                 "diag_seen": self.diag_seen.isoformat() if self.diag_seen else None,
                 "power_log": self.power_log,
                 "power_log_total": self.power_log_total,
+                "bat_counter": self.bat_counter,
                 "power_report": self.power_report,
                 "power_test": self.power_test,
                 "last_seen": self.last_seen.isoformat() if self.last_seen else None,
@@ -1662,9 +1672,27 @@ class OtaManager:
             return False   # v1.14.1: ключ не подошёл — не подключаемся, пока он не изменится
         return (self._ota is not None or self._settings_work()
                 or (self._need_diag and not self.diag_unsupported)
+                or self._counter_due()
                 or self.wifi_reset.get("state") == "pending"
                 or self.identify.get("state") == "pending"
                 or self.test_mode.get("state") == "pending")
+
+    @property
+    def counter_supported(self) -> bool:
+        """v1.36: прошивка 1.11.0+ считает расход батареи (li_battery counter)."""
+        sv = fw_semver(self.firmware_version)
+        return bool(sv) and tuple(int(x) for x in sv.split(".")) >= COUNTER_FW
+
+    def _counter_due(self) -> bool:
+        """v1.36: счётчик расхода читаем раз в сутки и после снятия с зарядки (итог разряда): одно короткое
+        подключение. При любом другом подключении он читается заодно. Не вышло — ещё раз через час;
+        почти пустую батарею не трогаем: итог разряда датчик хранит сам и отдаст после зарядки."""
+        now, pct = dt_util.utcnow().timestamp(), self.data_value("battery")
+        if (not self.counter_supported or self.wifi_live or now - self._counter_try < COUNTER_RETRY_S
+                or (pct is not None and pct <= 10)):
+            return False
+        at = self.bat_counter.get("at") or 0
+        return at < (self.on_battery.get("since") or 0) or now - at >= COUNTER_EVERY_S
 
     # ================= v1.15: сущность «Firmware» =================
     async def async_refresh_config_hash(self) -> None:
@@ -2455,6 +2483,13 @@ class OtaManager:
             # час после зарядки: напряжение ещё оседает, % держится у 100 — прогноз был бы завышен
             return {**info, "days_left": None, "method": "after_charge", "rate_pct_per_day": None,
                     "note": "после зарядки — прогноз через час"}
+        bc, rem, cap = self.bat_counter.get("now") or {}, self.battery_remaining_mah(), self.applied.get("battery_capacity")
+        if (self.counter_supported and bc.get("learned") and bc.get("ma") and cap and rem is not None
+                and dt_util.utcnow().timestamp() - self.bat_counter["at"] < COUNTER_FRESH_S):
+            # v1.36: датчик выучил свой средний ток по разрядам — точнее тренда % и не нужно ждать 2 суток
+            return {**info, "rate_pct_per_day": -round(bc["ma"] * 2400 / float(cap), 2), "method": "counter",
+                    "days_left": round(rem / (bc["ma"] * 24), 1),
+                    "note": f"по среднему току, который выучил датчик: {bc['ma']} мА (разрядов: {bc['learned']})"}
         if since:
             # 2026-12-22: первые часы после зарядки % падает не от расхода (напряжение оседает с 4.20 В) — в тренд не берём
             h = [p for p in h if p[0] >= since + TREND_SKIP_AFTER_CHARGE_S]
@@ -2509,6 +2544,8 @@ class OtaManager:
         if self.charging != self.__dict__.get("_chg_tick"):
             self._chg_tick = self.charging   # «заряжается» по росту % истекло / началось — обновить панель
             self._notify()
+        if self._counter_due():
+            self._ensure_worker()
         self._check_missed_climate()
         self._sample_ble_others()
         self._power_test_tick()
@@ -2973,6 +3010,7 @@ class OtaManager:
 
     async def _session(self) -> None:
         """Одно подключение в окно: авторизация -> настройки -> прошивка."""
+        self._counter_try = dt_util.utcnow().timestamp()
         ble_device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
         if ble_device is None:
             raise RetryLater("нет подключаемого прокси, который слышит датчик")
@@ -3057,6 +3095,9 @@ class OtaManager:
 
             # ---- диагностика сбросов (одна короткая команда, в каждом подключении)
             await self._read_diag(command)
+
+            # ---- счётчик расхода батареи (прошивка 1.11.0+)
+            await self._read_counter(command)
 
             # ---- сброс Wi-Fi на сеть из прошивки (если заказан)
             if self.wifi_reset.get("state") == "pending":
@@ -3239,6 +3280,36 @@ class OtaManager:
         self._notify()
         _LOGGER.info("%s: reset diagnostics: %s", self.name, diag)
         await self._read_power_log(command)
+
+    # ================= счётчик расхода батареи (v1.36) =================
+    async def _read_counter(self, command) -> None:
+        if not self.counter_supported:
+            return
+        got: list[dict | None] = []
+        for part in (0, 1):
+            try:
+                rsp = await command(bytes([CMD_BATTERY_COUNTER, part]), timeout=3.0)
+            except asyncio.TimeoutError:
+                return
+            if rsp[1] != 0:
+                _LOGGER.warning("%s: battery counter status %d", self.name, rsp[1])
+                return
+            got.append(batcounter.decode(part, rsp[2:]))
+        if got[0] is None:
+            return
+        # итог прошлого разряда остаётся и после прошивки, которая начала счёт заново
+        self.bat_counter = {"now": got[0], "last": got[1] or self.bat_counter.get("last"),
+                            "at": round(dt_util.utcnow().timestamp())}
+        _LOGGER.info("%s: battery counter: %s", self.name, self.bat_counter)
+        self._save()
+        self._notify()
+
+    def battery_counter_info(self) -> dict | None:
+        """Для панели и атрибутов «On battery since»: запуски, их длительность и средний ток за этот и прошлый разряд."""
+        bc = self.bat_counter
+        if not self.counter_supported or not bc.get("now"):
+            return None
+        return batcounter.info(bc["now"], bc.get("last"), self.last_cycle, bc.get("at"))
 
     # ================= журнал сбоев питания (v1.31) =================
     async def _read_power_log(self, command) -> None:

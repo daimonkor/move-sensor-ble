@@ -23,6 +23,11 @@ const I18N = {
     "Charged. Left comes back an hour after the charger.": "Заряжено. «Осталось» вернётся через час после зарядки.",
     "«Left» is an estimate for now: the exact forecast appears after 2 days on battery.": "«Осталось» пока оценка: точный прогноз появится после 2 суток от батареи.",
     "On battery since the last charge": "Работает от батареи с последней зарядки",
+    "Usage": "Расход", "Now": "Сейчас", "Last time": "Прошлый раз", "On battery": "От батареи", "Charge": "Заряд", "Starts": "Запусков",
+    "One start": "Один запуск", "Average current": "Средний ток", "{n} s": "{n} с", "{n} mA": "{n} мА",
+    "Counted by the sensor, read {when}.": "Считает сам датчик, прочитано {when}.",
+    "It learns the exact usage after the first full discharge.": "Точный расход он узнает после первого полного разряда.",
+    "Discharges learned from: {n}.": "Учтено разрядов: {n}.",
     "Overview": "Обзор", "Settings": "Настройки", "Advanced": "Расширенные",
     "Motion": "Движение", "Temperature": "Температура", "Humidity": "Влажность", "Battery": "Батарея",
     "Temperature & humidity": "Температура и влажность",
@@ -110,6 +115,11 @@ const I18N = {
     "Charged. Left comes back an hour after the charger.": "Заряджено. «Залишилось» повернеться за годину після зарядки.",
     "«Left» is an estimate for now: the exact forecast appears after 2 days on battery.": "«Залишилось» поки що оцінка: точний прогноз з'явиться після 2 діб від батареї.",
     "On battery since the last charge": "Працює від батареї з останнього заряджання",
+    "Usage": "Витрата", "Now": "Зараз", "Last time": "Минулого разу", "On battery": "Від батареї", "Charge": "Заряд", "Starts": "Запусків",
+    "One start": "Один запуск", "Average current": "Середній струм", "{n} s": "{n} с", "{n} mA": "{n} мА",
+    "Counted by the sensor, read {when}.": "Рахує сам датчик, прочитано {when}.",
+    "It learns the exact usage after the first full discharge.": "Точну витрату він дізнається після першого повного розряду.",
+    "Discharges learned from: {n}.": "Враховано розрядів: {n}.",
     "Overview": "Огляд", "Settings": "Налаштування", "Advanced": "Розширені",
     "Motion": "Рух", "Temperature": "Температура", "Humidity": "Вологість", "Battery": "Батарея",
     "Temperature & humidity": "Температура і вологість",
@@ -397,6 +407,43 @@ class MoveSensorBlePanel extends HTMLElement {
     return parts.join(" ");
   }
 
+  // v1.35.27: the forecast is a guess until the percent has a trend of 2 days; v1.36: or until the sensor has
+  // learned its own current from a full discharge (method «counter», firmware 1.11.0+)
+  _leftIsGuess(dl) {
+    const m = dl && dl.attributes && dl.attributes.method;
+    return !!m && !["trend", "empty", "counter", "charging", "after_charge"].includes(m);
+  }
+
+  // v1.36: what the sensor has counted itself (firmware 1.11.0+): this discharge next to the last one
+  _usage() {
+    const st = this._st("on_battery_since"), c = st && st.attributes && st.attributes.counter;
+    const cols = c ? [["Now", c.now], ["Last time", c.last]].filter(([, v]) => v) : [];
+    if (!cols.length) return null;
+    const lang = (this._hass.locale && this._hass.locale.language) || this._hass.language || "en";
+    const num = (v, d) => v.toLocaleString(lang, { minimumFractionDigits: d, maximumFractionDigits: d });
+    const day = (t) => new Date(t).toLocaleDateString(lang, { day: "numeric", month: "short" });
+    const table = this._el("div", { class: "usage", style: `--cols:${cols.length}` }, [this._el("div")]);
+    for (const [name, v] of cols) {
+      const dates = v.since && v.end ? `${day(v.since)} – ${day(v.end)}` : "";
+      table.appendChild(this._el("div", { class: "uh" }, [this._el("span", { text: tr(name) }), dates && this._el("span", { class: "attsub", text: dates })]));
+    }
+    const rows = [
+      ["On battery", (v) => this._dur((v.hours < 1 ? v.hours : Math.round(v.hours)) * 3600)],
+      ["Charge", (v) => `${v.start_pct} → ${v.pct} %`],
+      ["Starts", (v) => (v.starts == null ? "—" : num(v.starts, 0))],
+      ["One start", (v) => (v.start_s == null ? "—" : tr("{n} s", { n: num(v.start_s, 1) }))],
+      ["Average current", (v) => (v.ma == null ? "—" : tr("{n} mA", { n: num(v.ma, 2) }))],
+    ];
+    for (const [name, get] of rows) {
+      table.appendChild(this._el("div", { class: "vk", text: tr(name) }));
+      for (const [, v] of cols) table.appendChild(this._el("div", { class: "vv", text: get(v) }));
+    }
+    const when = new Date(c.updated).toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const note = `${tr("Counted by the sensor, read {when}.", { when })} ` +
+      (c.learned ? tr("Discharges learned from: {n}.", { n: c.learned }) : tr("It learns the exact usage after the first full discharge."));
+    return [this._el("h3", { text: tr("Usage") }), table, this._el("p", { class: "note", text: note })];
+  }
+
   // v1.34.1: two plain lines — how long since the charger and how long is left (Battery days left)
   _obLines(short) {
     const ob = this._onBattery();
@@ -407,7 +454,7 @@ class MoveSensorBlePanel extends HTMLElement {
     const lines = [tr("Elapsed {t}", { t: ob.charging ? dur(0) : dur(ob.sec) })];   // short; «approximate» is explained in the window
     const dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
     // v1.35.27: until the trend of the percent has 2 days the forecast is an estimate from the wake statistics: «≈»
-    const est = dl && dl.attributes && dl.attributes.method !== "trend" && dl.attributes.method !== "empty" ? "≈ " : "";
+    const est = this._leftIsGuess(dl) ? "≈ " : "";
     lines.push(tr("Left {t}", { t: ob.charging || isNaN(d) ? "—" : est + dur(d * 86400) }));
     return lines;
   }
@@ -430,8 +477,7 @@ class MoveSensorBlePanel extends HTMLElement {
       ? tr("Since {when}, it was at {p} %. Used {u} %.", { when, p: Math.round(ob.start), u: ob.used })
       : tr("Since {when}.", { when });
     if (this._charged()) s += " " + tr("Charged. Left comes back an hour after the charger.");
-    const dlm = this._st("battery_days_left");
-    if (dlm && dlm.attributes && dlm.attributes.method && !["trend", "empty", "charging", "after_charge"].includes(dlm.attributes.method))
+    if (this._leftIsGuess(this._st("battery_days_left")))
       s += " " + tr("«Left» is an estimate for now: the exact forecast appears after 2 days on battery.");
     if (ob.approx) s += " " + tr("The exact charge time is unknown: counting from when the integration saw a charged battery.");
     return s;
@@ -1045,7 +1091,7 @@ class MoveSensorBlePanel extends HTMLElement {
       if (this._obVals) {
         // v1.35.17: the pills carry only the time: the labels above the icons say «Прошло» / «Осталось»
         const v = this._obVals, ob = this._onBattery(), dl = this._st("battery_days_left"), d = dl ? parseFloat(dl.state) : NaN;
-        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : (dl.attributes.method !== "trend" && dl.attributes.method !== "empty" ? "≈ " : "") + this._dur(d * 86400);
+        const el = ob && !ob.charging ? this._dur(ob.sec) : "—", lf = ob && ob.charging || isNaN(d) ? "—" : (this._leftIsGuess(dl) ? "≈ " : "") + this._dur(d * 86400);
         if (v.el.textContent !== el) v.el.textContent = el;
         if (v.lf.textContent !== lf) v.lf.textContent = lf;
         const rs = this._st("battery_remaining");
@@ -1469,6 +1515,7 @@ class MoveSensorBlePanel extends HTMLElement {
         body.appendChild(this._obSheet);
       }
     }
+    if (this._sheet === "bat") for (const el of this._usage() || []) body.appendChild(el);
     body.appendChild(this._el("h3", { text: tr("Settings") }));
     for (const k of sh.settings) { const el = this._setEl(k); if (el) body.appendChild(el); }
     this._sheetBody = body;
@@ -1587,6 +1634,9 @@ const STYLE = `
   .ah2 { font-size: 16px; font-weight: 500; margin: 0; }
   .vtable { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--ha-space-4, 16px); font-size: 14px; }
   .vk { color: var(--secondary-text-color); }
+  .usage { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(var(--cols), minmax(0, 1fr)); gap: 8px var(--ha-space-3, 12px); font-size: 14px; }
+  .uh { display: flex; flex-direction: column; font-weight: 500; }
+  .uh .attsub { font-weight: 400; }
   .vv { font-variant-numeric: tabular-nums; word-break: break-word; }
   .links { display: grid; gap: var(--ha-space-1, 4px); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
   .alink { display: flex; align-items: center; gap: var(--ha-space-2, 8px); color: var(--primary-color); text-decoration: none;

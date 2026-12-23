@@ -251,7 +251,7 @@ def test_on_battery_since_is_the_last_charge_sign_not_the_packet_that_expired_th
     assert m.on_battery_since().timestamp() == 1_000_600
 
 
-def _forecast_mgr(since, hist):
+def _forecast_mgr(since, hist, counter=None):
     import datetime as _dt
     clock = 10_000_000.0
     dt_util = types.SimpleNamespace(
@@ -259,10 +259,12 @@ def _forecast_mgr(since, hist):
         utc_from_timestamp=lambda ts: _dt.datetime.fromtimestamp(ts, _dt.timezone.utc))
     ns = _class_methods(OTA, "OtaManager", {"battery_forecast"},
                         {"dt_util": dt_util, "AFTER_CHARGE_HIDE_S": 3600, "TREND_SKIP_AFTER_CHARGE_S": 6 * 3600,
-                         "TREND_MIN_DAYS": 2.0, "BATTERY_EMPTY_PCT": 2})
+                         "TREND_MIN_DAYS": 2.0, "BATTERY_EMPTY_PCT": 2, "COUNTER_FRESH_S": 3 * 86400})
 
     class M:
         charging = False
+        counter_supported = counter is not None
+        bat_counter = counter or {}
         applied = {"battery_capacity": 920}
         last_cycle: dict = {}
         on_battery = {"since": since}
@@ -290,6 +292,106 @@ def test_forecast_is_an_estimate_until_the_trend_has_two_days():
     m, _ = _forecast_mgr(since, [[since + i * 1800, 100 - int(i * 1800 / 86400 * 1.2)] for i in range(140)])
     f = m.battery_forecast()
     assert f["method"] == "trend" and f["days_left"] > 0
+
+
+def test_forecast_takes_the_current_the_sensor_has_learned():
+    now = 10_000_000.0
+    since = now - 3 * 86400
+    hist = [[since + i * 1800, 100 - int(i * 1800 / 86400 * 1.2)] for i in range(140)]
+    learned = {"now": {"learned": 1, "ma": 1.23}, "at": now - 86400}
+    f = _forecast_mgr(since, hist, learned)[0].battery_forecast()
+    assert f["method"] == "counter" and f["days_left"] == round(892 / (1.23 * 24), 1) == 30.2
+    assert f["rate_pct_per_day"] == -3.21                        # 1.23 mA of 920 mAh
+    # right after the first hour on battery too: no need to wait for the trend
+    f = _forecast_mgr(now - 7200, [], learned)[0].battery_forecast()
+    assert f["method"] == "counter"
+    # nothing learned yet / the average is not known / read long ago: the forecast works as before
+    for c in ({"now": {"learned": 0, "ma": 1.23}, "at": now}, {"now": {"learned": 2, "ma": None}, "at": now},
+              {"now": {"learned": 2, "ma": 1.23}, "at": now - 4 * 86400}):
+        assert _forecast_mgr(since, hist, c)[0].battery_forecast()["method"] == "trend"
+
+
+BATCOUNTER = os.path.join(ROOT, "custom_components", "move_sensor_ble_ota", "batcounter.py")
+
+
+def _batcounter():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("batcounter", BATCOUNTER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_battery_counter_answers_of_the_firmware():
+    # bytes made by the lambda of esphome/move_sensor_ble/base.yaml (set_battery_counter_callback)
+    bc = _batcounter()
+    now = bc.decode(0, bytes.fromhex("014c018f010038060064617b00018702be01"))
+    assert now == {"running": True, "hours": 33.2, "starts": 399, "start_s": 4.0, "awake_h": 0.4, "start_pct": 100,
+                   "pct": 97, "ma": 1.23, "learned": 1, "sleep_ma": 0.647, "awake_ma": 44.6}
+    last = bc.decode(1, bytes.fromhex("01b11b3c2100ec840064037e00"))
+    assert last == {"running": True, "hours": 708.9, "starts": 8508, "start_s": 4.0, "awake_h": 9.5, "start_pct": 100,
+                    "pct": 3, "ma": 1.26}
+    # a sensor that has just been flashed: nothing counted, nothing learned
+    empty = bc.decode(0, bytes.fromhex("0000000000000000000000ffff00ffffffff"))
+    assert empty["running"] is False and empty["learned"] == 0 and empty["ma"] is None and empty["sleep_ma"] is None
+    assert bc.decode(1, bytes.fromhex("0000000000000000000000ffff")) is None
+    assert bc.decode(0, b"") is None and bc.decode(1, bytes(12)) is None
+
+
+def test_battery_counter_for_the_panel_takes_dates_only_of_the_same_discharge():
+    bc = _batcounter()
+    now = bc.decode(0, bytes.fromhex("014c018f010038060064617b00018702be01"))
+    last = bc.decode(1, bytes.fromhex("01b11b3c2100ec840064037e00"))      # 708.9 h = 29.5 days
+    cycle = {"since": 1_000_000, "end": 1_000_000 + 30 * 86400, "days": 30.0}
+    info = bc.info(now, last, cycle, 5_000_000)
+    assert info["now"]["starts"] == 399 and info["learned"] == 1 and info["updated"] == "1970-02-27T20:53:20+00:00"
+    assert info["last"]["since"] == "1970-01-12T13:46:40+00:00" and info["last"]["end"] == "1970-02-11T13:46:40+00:00"
+    assert "since" not in bc.info(now, last, {**cycle, "days": 12.0}, 5_000_000)["last"]   # another discharge
+    assert "since" not in bc.info(now, last, {}, 5_000_000)["last"]
+    empty = bc.decode(0, bytes.fromhex("0000000000000000000000ffff00ffffffff"))
+    assert bc.info(empty, None, {}, None) == {"updated": None, "learned": 0, "sleep_ma": None, "awake_ma": None,
+                                              "now": None, "last": None}
+
+
+def test_battery_counter_is_read_once_a_day_and_after_a_charge():
+    import datetime as _dt
+    clock = {"now": 10_000_000.0}
+    dt_util = types.SimpleNamespace(utcnow=lambda: _dt.datetime.fromtimestamp(clock["now"], _dt.timezone.utc))
+    ns = _class_methods(OTA, "OtaManager", {"_counter_due"},
+                        {"dt_util": dt_util, "COUNTER_EVERY_S": 86400, "COUNTER_RETRY_S": 3600})
+
+    class M:
+        counter_supported = True
+        wifi_live = False
+        _counter_try = 0.0
+        on_battery: dict = {}
+        bat_counter: dict = {}
+        pct = 97
+
+        def data_value(self, key):
+            return self.pct
+
+    M.due = ns["_counter_due"]
+    m = M()
+    assert m.due()                                               # never read
+    m._counter_try = clock["now"]                                # a missed window: not again on every wake
+    assert not m.due()
+    clock["now"] += 3601
+    assert m.due()
+    m.bat_counter = {"at": clock["now"]}
+    m._counter_try = 0.0
+    assert not m.due()
+    m.on_battery = {"since": clock["now"] + 10}                  # off the charger: the last discharge is ready
+    assert m.due()
+    m.on_battery = {}
+    clock["now"] += 86401
+    assert m.due()
+    m.pct = 10                                                   # an almost empty battery is left alone
+    assert not m.due()
+    m.pct, m.wifi_live = 97, True
+    assert not m.due()
+    m.wifi_live, m.counter_supported = False, False              # firmware before 1.11.0
+    assert not m.due()
 
 
 def test_cycle_ends_at_the_lowest_point_not_at_a_sample_of_the_running_charge():
