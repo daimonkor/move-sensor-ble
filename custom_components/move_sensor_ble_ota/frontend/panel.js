@@ -448,7 +448,7 @@ class MoveSensorBlePanel extends HTMLElement {
     }
     const rows = [
       ["On battery", (v) => this._dur((v.hours < 1 ? v.hours : Math.round(v.hours)) * 3600)],
-      ["Charge", (v) => `${v.start_pct} → ${v.pct} %`],
+      ["Charge", (v) => (v.start_pct === v.pct ? `${v.pct} %` : `${v.start_pct} → ${v.pct} %`)],
       ["Starts", (v) => (v.starts == null ? "—" : num(v.starts, 0))],
       ["One start", (v) => (v.start_s == null ? "—" : tr("{n} s", { n: num(v.start_s, 1) }))],
       ["Average current", (v) => (v.ma == null ? "—" : tr("{n} mA", { n: num(v.ma, 2) }))],
