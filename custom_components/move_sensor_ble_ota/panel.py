@@ -38,12 +38,21 @@ def _read_version() -> str:
 
 
 VERSION = "?"
+JS_REV = 0   # v1.36.2: время изменения panel.js — в ?v=, чтобы браузер не показывал старую панель из кэша
+
+
+def _js_mtime() -> int:
+    try:
+        return int(os.path.getmtime(os.path.join(os.path.dirname(__file__), "frontend", "panel.js")))
+    except OSError:
+        return 0
 
 
 async def async_load_version(hass: HomeAssistant) -> str:
-    global VERSION  # noqa: PLW0603 — один раз на запуск
+    global VERSION, JS_REV  # noqa: PLW0603
     if VERSION == "?":
         VERSION = await hass.async_add_executor_job(_read_version)
+    JS_REV = await hass.async_add_executor_job(_js_mtime)
     return VERSION
 
 
@@ -167,7 +176,7 @@ async def async_update_panel(hass: HomeAssistant) -> None:
         webcomponent_name=PANEL_COMPONENT,
         sidebar_title="Move Sensor BLE",
         sidebar_icon="mdi:motion-sensor",
-        module_url=f"{STATIC_URL}/panel.js?v={VERSION}",
+        module_url=f"{STATIC_URL}/panel.js?v={VERSION}-{JS_REV}",
         config=_config(hass),
         require_admin=False,
     )

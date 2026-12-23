@@ -23,7 +23,7 @@ const I18N = {
     "Charged. Left comes back an hour after the charger.": "Заряжено. «Осталось» вернётся через час после зарядки.",
     "«Left» is an estimate for now: the exact forecast appears after 2 days on battery.": "«Осталось» пока оценка: точный прогноз появится после 2 суток от батареи.",
     "On battery since the last charge": "Работает от батареи с последней зарядки",
-    "Usage": "Расход", "Now": "Сейчас", "Last time": "Прошлый раз", "On battery": "От батареи", "Charge": "Заряд", "Starts": "Запусков",
+    "Usage": "Расход", "Now": "Сейчас", "Last time": "Прошлый раз", "Counted for": "Время счёта", "Charge": "Заряд", "Starts": "Запусков",
     "One start": "Один запуск", "Average current": "Средний ток", "{n} s": "{n} с", "{n} mA": "{n} мА",
     "New numbers come when it wakes up.": "Новые числа придут, когда он проснётся.",
     "Counted by the sensor, read {when}.": "Считает сам датчик, прочитано {when}.",
@@ -116,7 +116,7 @@ const I18N = {
     "Charged. Left comes back an hour after the charger.": "Заряджено. «Залишилось» повернеться за годину після зарядки.",
     "«Left» is an estimate for now: the exact forecast appears after 2 days on battery.": "«Залишилось» поки що оцінка: точний прогноз з'явиться після 2 діб від батареї.",
     "On battery since the last charge": "Працює від батареї з останнього заряджання",
-    "Usage": "Витрата", "Now": "Зараз", "Last time": "Минулого разу", "On battery": "Від батареї", "Charge": "Заряд", "Starts": "Запусків",
+    "Usage": "Витрата", "Now": "Зараз", "Last time": "Минулого разу", "Counted for": "Час підрахунку", "Charge": "Заряд", "Starts": "Запусків",
     "One start": "Один запуск", "Average current": "Середній струм", "{n} s": "{n} с", "{n} mA": "{n} мА",
     "New numbers come when it wakes up.": "Нові числа прийдуть, коли він прокинеться.",
     "Counted by the sensor, read {when}.": "Рахує сам датчик, прочитано {when}.",
@@ -447,7 +447,7 @@ class MoveSensorBlePanel extends HTMLElement {
       table.appendChild(this._el("div", { class: "uh" }, [this._el("span", { text: tr(name) }), dates && this._el("span", { class: "attsub", text: dates })]));
     }
     const rows = [
-      ["On battery", (v) => this._dur((v.hours < 1 ? v.hours : Math.round(v.hours)) * 3600)],
+      ["Counted for", (v) => this._dur((v.hours < 1 ? v.hours : Math.round(v.hours)) * 3600)],
       ["Charge", (v) => (v.pct >= v.start_pct ? `${v.pct} %` : `${v.start_pct} → ${v.pct} %`)],
       ["Starts", (v) => (v.starts == null ? "—" : num(v.starts, 0))],
       ["One start", (v) => (v.start_s == null ? "—" : tr("{n} s", { n: num(v.start_s, 1) }))],
@@ -1662,6 +1662,7 @@ const STYLE = `
   .vtable { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--ha-space-4, 16px); font-size: 14px; }
   .vk { color: var(--secondary-text-color); }
   .usage { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(var(--cols), minmax(0, 1fr)); gap: 8px var(--ha-space-3, 12px); font-size: 14px; }
+  .usage + .note { margin-top: var(--ha-space-3, 12px); }
   .uh { display: flex; flex-direction: column; font-weight: 500; }
   .uh .attsub { font-weight: 400; }
   .vv { font-variant-numeric: tabular-nums; word-break: break-word; }
