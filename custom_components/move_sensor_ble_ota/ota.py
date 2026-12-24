@@ -3362,7 +3362,7 @@ class OtaManager:
         bc = self.bat_counter
         if not self.counter_supported or not bc.get("now"):
             return None
-        return batcounter.info(bc["now"], bc.get("last"), self.last_cycle, bc.get("at"))
+        return batcounter.info(bc["now"], bc.get("last"), self.last_cycle, bc.get("at"), self.data_value("battery"))
 
     # ================= журнал сбоев питания (v1.31) =================
     async def _read_power_log(self, command) -> None:

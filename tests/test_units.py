@@ -406,6 +406,8 @@ def test_battery_counter_wifi_part():
     assert now["start_s"] == round((awake - 600) / starts, 1) and last["start_s"] == before
     info = bc.info(now, last, {}, 5_000_000)
     assert info["wifi_ma"] == 78.5 and info["now"]["wifi_s"] == 600
+    assert info["now"]["pct"] == now["pct"]
+    assert bc.info(now, last, {}, 5_000_000, 89.0)["now"]["pct"] == 89       # the same percent as on the tile
     bc.add_wifi(now, None, bytes.fromhex("01" + "000000" * 2 + "ffff"))        # not learned yet, no last discharge
     assert now["wifi_ma"] is None
 

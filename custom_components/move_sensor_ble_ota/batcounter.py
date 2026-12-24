@@ -67,8 +67,9 @@ def _iso(ts: float | None) -> str | None:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
 
 
-def info(now: dict, last: dict | None, cycle: dict, at: float | None) -> dict:
-    """Атрибуты для панели. Даты прошлого разряда — по Home Assistant (cycle = last_cycle): у датчика календаря нет."""
+def info(now: dict, last: dict | None, cycle: dict, at: float | None, shown_pct=None) -> dict:
+    """Атрибуты для панели. shown_pct — процент, который датчик показывает: в счётчике лежит «сырой» по напряжению,
+    он после Wi-Fi возвращается вверх, а показанный без зарядки только падает (24.12: 92 и 89 % в одном окне). Даты прошлого разряда — по Home Assistant (cycle = last_cycle): у датчика календаря нет."""
     out = {
         "updated": _iso(at),
         "learned": now["learned"],
@@ -78,6 +79,8 @@ def info(now: dict, last: dict | None, cycle: dict, at: float | None) -> dict:
         "now": {k: now.get(k) for k in SHOWN} if now["running"] else None,
         "last": {k: last.get(k) for k in SHOWN} if last else None,
     }
+    if out["now"] and shown_pct is not None:
+        out["now"]["pct"] = round(shown_pct)
     days = cycle.get("days")
     # даты — только того же самого разряда: длительность по HA и по датчику сходится
     if last and days and abs(days * 24 - last["hours"]) <= 0.25 * last["hours"]:
